@@ -361,4 +361,7 @@ onresize = () => {
   C.updateProjectionMatrix();
   R.setSize(innerWidth, innerHeight);
   comp.setSize(innerWidth, innerHeight);
-};
+}; 
+import {extra} from './extra.js';
+extra({T, R, S, comp, walls, trunk, crown, car, paint, dark, ice, me,
+  drive: () => driving, yaw: () => driving ? car.rotation.y + yaw : yaw});
