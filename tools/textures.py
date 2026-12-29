@@ -2,7 +2,10 @@ import io, zipfile, base64, urllib.request
 
 wanted = {'snow': ['Snow006', 'Snow004'], 'asphalt': ['Asphalt012', 'Asphalt025C'],
           'brick': ['Bricks059', 'Bricks075A'], 'bark': ['Bark012', 'Bark007'],
-          'concrete': ['Concrete034', 'Concrete031']}
+          'concrete': ['Concrete034', 'Concrete031'], 'plaster': ['PaintedPlaster017', 'Plaster001'],
+          'wood': ['Wood051', 'Wood026'], 'siding': ['Planks012', 'WoodSiding008'],
+          'metal': ['Metal032', 'Metal009'], 'fabric': ['Fabric030', 'Fabric004'],
+          'leather': ['Leather026', 'Leather011']}
 out = {}
 for name, ids in wanted.items():
     for i in ids:
