@@ -367,3 +367,5 @@ extra({T, R, S, comp, walls, trunk, crown, car, paint, dark, ice, me,
   drive: () => driving, yaw: () => driving ? car.rotation.y + yaw : yaw});
 import {pbrAll} from './pbr.js';
 pbrAll({T, R, S, car});
+import {destroy} from './destroy.js';
+destroy({T, S, C, comp, car, me, walls, trunk, crown, grid, drive: () => driving});
