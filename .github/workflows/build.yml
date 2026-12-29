@@ -3,6 +3,8 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      CAR_URL: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -14,11 +16,15 @@ jobs:
           python3 tools/patch.py
           python3 tools/flats.py
           python3 tools/textures.py
+          python3 tools/car.py
           echo "import {anim} from './anim.js'; anim({T, S, C, comp, car, me, drive: () => driving});" >> src/game.js
           echo "import {inside as interiors} from './inside.js'; interiors({T, S, C, comp});" >> src/game.js
           echo "import {roads} from './roads.js'; roads({T, R, S});" >> src/game.js
           echo "import {fly} from './fly.js'; fly({C, comp, me, drive: () => driving});" >> src/game.js
           echo "import {photo} from './photo.js'; photo({T, R, S, C, comp, car, trunk, crown, drive: () => driving});" >> src/game.js
+          echo "import {real} from './real.js'; real({T, R, S, C, comp, car, drive: () => driving});" >> src/game.js
+          echo "import {hd} from './hd.js'; hd({T, R, S, car, comp});" >> src/game.js
+          sed -i "s/\[-.84, .84\]/[-.66, .66]/; s/\* 1.44/* .98/g" src/photo.js
           sed -i "s/append(\[2 if foot else 7, p\])/append([{'trunk':14,'primary':12,'secondary':11,'tertiary':9,'residential':7,'service':4}.get(t['highway'], 2 if foot else 6), p])/" tools/map.py
           python3 tools/map.py
           npm i three@0.160.0 esbuild@0.23.0
