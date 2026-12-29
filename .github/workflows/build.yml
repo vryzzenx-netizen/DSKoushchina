@@ -11,6 +11,7 @@ jobs:
         with: {gradle-version: '8.7'}
       - run: |
           curl -fL --retry 3 -A "winter-game-build" -o map_osm.xml "https://api.openstreetmap.org/api/0.6/map?bbox=30.10867,55.15859,30.15249,55.17891"
+          python3 tools/patch.py
           python3 tools/map.py
           npm i three@0.160.0 esbuild@0.23.0
           npx esbuild src/game.js --bundle --minify --outfile=app/src/main/assets/game.js
