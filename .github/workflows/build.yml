@@ -1,8 +1,12 @@
 name: APK
 on: [push, workflow_dispatch]
+concurrency:
+  group: apk
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       CAR_URL: ''
     steps:
@@ -11,17 +15,27 @@ jobs:
         with: {distribution: temurin, java-version: 17}
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.7'}
-      - run: |
-          test -f src/perf.js || { echo "НЕТ ФАЙЛА src/perf.js"; exit 1; }
-          curl -fL --retry 3 -A "winter-game-build" -o map_osm.xml "https://api.openstreetmap.org/api/0.6/map?bbox=30.10867,55.15859,30.15249,55.17891"
-          python3 tools/patch.py
-          python3 tools/flats.py
-          if [ -f tools/textures.py ]; then
-            python3 tools/textures.py
+
+      - name: 1 Карта
+        timeout-minutes: 6
+        run: |
+          curl -fL --connect-timeout 20 --max-time 100 --retry 2 -A "winter-game-build" -o map_osm.xml "https://api.openstreetmap.org/api/0.6/map?bbox=30.10867,55.15859,30.15249,55.17891"
+
+      - name: 2 Текстуры
+        timeout-minutes: 6
+        run: |
+          if [ -f tools/textures.py ] && timeout 240 python3 -u tools/textures.py; then
             sed -i "s/^export default /export default JSON.parse(globalThis.localStorage?.getItem('gfx') || '{}').tex ? /; s/\$/ : {};/" src/tex.js
           else echo 'export default {}' > src/tex.js; fi
+
+      - name: 3 Подготовка кода
+        timeout-minutes: 4
+        run: |
+          test -f src/perf.js || { echo "НЕТ ФАЙЛА src/perf.js"; exit 1; }
+          python3 tools/patch.py
+          python3 tools/flats.py
           sed -i 's/setJavaScriptEnabled(true);/setJavaScriptEnabled(true); w.getSettings().setDomStorageEnabled(true);/' app/src/main/java/com/winter/game/MainActivity.java
-          if [ -f tools/car.py ]; then python3 tools/car.py; else echo 'export default ""' > src/carmodel.js; fi
+          if [ -f tools/car.py ]; then timeout 150 python3 tools/car.py; else echo 'export default ""' > src/carmodel.js; fi
           add() { if [ -f "src/$1.js" ]; then echo "$2" >> src/game.js; else echo "ПРОПУЩЕН src/$1.js"; fi; }
           add anim "import {anim} from './anim.js'; anim({T, S, C, comp, car, me, drive: () => driving});"
           add inside "import {inside as interiors} from './inside.js'; interiors({T, S, C, comp});"
@@ -62,9 +76,20 @@ jobs:
               edit('src/photo.js', ('place(tracks, next, x, .13,', 'place(tracks, next, x, car.position.y + .13,'))
               edit('src/extra.js', ('path(p); b.stroke(); });', 'path(p); b.stroke(); });\n  window.mapExtra?.(b, path);'))
           EOF
-          python3 tools/map.py
-          npm i three@0.160.0 esbuild@0.23.0
-          npx esbuild src/game.js --bundle --minify --outfile=app/src/main/assets/game.js
-          gradle assembleDebug
+          timeout 120 python3 tools/map.py
+
+      - name: 4 Сборка игры
+        timeout-minutes: 5
+        run: |
+          npm i --no-audit --no-fund three@0.160.0 esbuild@0.23.0
+          npx --no-install esbuild src/game.js --bundle --minify --outfile=app/src/main/assets/game.js
+          ls -lh app/src/main/assets
+
+      - name: 5 Сборка APK
+        timeout-minutes: 12
+        run: |
+          echo 'org.gradle.jvmargs=-Xmx3g' > gradle.properties
+          gradle assembleDebug --no-daemon --console=plain
+
       - uses: actions/upload-artifact@v4
         with: {name: game, path: app/build/outputs/apk/debug/*.apk}
