@@ -12,11 +12,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.7'}
       - run: |
-          test -f src/world.js || { echo "НЕТ ФАЙЛА src/world.js"; exit 1; }
+          test -f src/perf.js || { echo "НЕТ ФАЙЛА src/perf.js"; exit 1; }
           curl -fL --retry 3 -A "winter-game-build" -o map_osm.xml "https://api.openstreetmap.org/api/0.6/map?bbox=30.10867,55.15859,30.15249,55.17891"
           python3 tools/patch.py
           python3 tools/flats.py
-          python3 tools/textures.py
+          if [ -f tools/textures.py ]; then
+            python3 tools/textures.py
+            sed -i "s/^export default /export default JSON.parse(globalThis.localStorage?.getItem('gfx') || '{}').tex ? /; s/\$/ : {};/" src/tex.js
+          else echo 'export default {}' > src/tex.js; fi
+          sed -i 's/setJavaScriptEnabled(true);/setJavaScriptEnabled(true); w.getSettings().setDomStorageEnabled(true);/' app/src/main/java/com/winter/game/MainActivity.java
           if [ -f tools/car.py ]; then python3 tools/car.py; else echo 'export default ""' > src/carmodel.js; fi
           add() { if [ -f "src/$1.js" ]; then echo "$2" >> src/game.js; else echo "ПРОПУЩЕН src/$1.js"; fi; }
           add anim "import {anim} from './anim.js'; anim({T, S, C, comp, car, me, drive: () => driving});"
@@ -26,10 +30,15 @@ jobs:
           add photo "import {photo} from './photo.js'; photo({T, R, S, C, comp, car, trunk, crown, drive: () => driving});"
           add real "import {real} from './real.js'; real({T, R, S, C, comp, car, drive: () => driving});"
           add hd "import {hd} from './hd.js'; hd({T, R, S, car, comp});"
+          HAS_WORLD=0
+          if [ -f src/world.js ]; then HAS_WORLD=1; fi
           add world "import {world} from './world.js'; world({T, S, comp, car, grid, trunk, crown, farHills, drive: () => driving});"
+          add perf "import {perf} from './perf.js'; perf({T, R, S, C, comp, car, crown, trunk});"
+          sed -i "s/antialias: true/antialias: false, powerPreference: 'high-performance'/" src/game.js
+          if [ -f src/real.js ]; then sed -i "s/wait = 4;/wait = window.REFL ? 10 : 1e9;/" src/real.js; fi
           if [ -f src/photo.js ]; then sed -i "s/\[-.84, .84\]/[-.66, .66]/; s/\* 1.44/* .98/g" src/photo.js; fi
           sed -i "s/append(\[2 if foot else 7, p\])/append([{'trunk':14,'primary':12,'secondary':11,'tertiary':9,'residential':7,'service':4}.get(t['highway'], 2 if foot else 6), p])/" tools/map.py
-          python3 - <<'EOF'
+          HAS_WORLD=$HAS_WORLD python3 - <<'EOF'
           import os, re
           def edit(path, *pairs):
               if not os.path.exists(path): return
@@ -38,19 +47,20 @@ jobs:
                   if a not in s: print('НЕ НАЙДЕНО в', path, '->', a)
                   s = s.replace(a, b)
               open(path, 'w', encoding='utf-8').write(s)
-          s = open('src/game.js', encoding='utf-8').read()
-          s, n = re.subn(r'const height = \(x, z\) => (.*;)', r'const farHills = (x, z) => \1\nconst height = (x, z, level) => window.H(x, z, farHills(x, z), level);', s)
-          assert n == 1, 'нет строки const height в src/game.js'
-          open('src/game.js', 'w', encoding='utf-8').write(s)
-          edit('src/game.js',
-              ('car.position.y = height(car.position.x, car.position.z);', 'car.position.y = height(car.position.x, car.position.z, car.position.y);'),
-              ('me.y = height(me.x, me.z);', 'me.y = me.g = height(me.x, me.z, me.g);'),
-              ('me.copy(car.position);', 'me.copy(car.position); me.g = me.y;'),
-              ('0, me.z - Math.cos(yaw) * 6);', 'me.y, me.z - Math.cos(yaw) * 6);'),
-              ('|| []) {', '|| []) {\n      if ((a.top || b.top) && p.y > 3 || (a.rail || b.rail) && p.y < 3) continue;'))
-          edit('src/destroy.js', ('q.y <= 0 ||', 'q.y <= window.G(q.x, q.z) ||'))
-          edit('src/photo.js', ('place(tracks, next, x, .13,', 'place(tracks, next, x, car.position.y + .13,'))
-          edit('src/extra.js', ('path(p); b.stroke(); });', 'path(p); b.stroke(); });\n  window.mapExtra?.(b, path);'))
+          if os.environ['HAS_WORLD'] == '1':
+              s = open('src/game.js', encoding='utf-8').read()
+              s, n = re.subn(r'const height = \(x, z\) => (.*;)', r'const farHills = (x, z) => \1\nconst height = (x, z, level) => window.H(x, z, farHills(x, z), level);', s)
+              assert n == 1, 'нет строки const height в src/game.js'
+              open('src/game.js', 'w', encoding='utf-8').write(s)
+              edit('src/game.js',
+                  ('car.position.y = height(car.position.x, car.position.z);', 'car.position.y = height(car.position.x, car.position.z, car.position.y);'),
+                  ('me.y = height(me.x, me.z);', 'me.y = me.g = height(me.x, me.z, me.g);'),
+                  ('me.copy(car.position);', 'me.copy(car.position); me.g = me.y;'),
+                  ('0, me.z - Math.cos(yaw) * 6);', 'me.y, me.z - Math.cos(yaw) * 6);'),
+                  ('|| []) {', '|| []) {\n      if ((a.top || b.top) && p.y > 3 || (a.rail || b.rail) && p.y < 3) continue;'))
+              edit('src/destroy.js', ('q.y <= 0 ||', 'q.y <= window.G(q.x, q.z) ||'))
+              edit('src/photo.js', ('place(tracks, next, x, .13,', 'place(tracks, next, x, car.position.y + .13,'))
+              edit('src/extra.js', ('path(p); b.stroke(); });', 'path(p); b.stroke(); });\n  window.mapExtra?.(b, path);'))
           EOF
           python3 tools/map.py
           npm i three@0.160.0 esbuild@0.23.0
