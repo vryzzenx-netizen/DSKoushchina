@@ -13,10 +13,12 @@ jobs:
           curl -fL --retry 3 -A "winter-game-build" -o map_osm.xml "https://api.openstreetmap.org/api/0.6/map?bbox=30.10867,55.15859,30.15249,55.17891"
           python3 tools/patch.py
           python3 tools/flats.py
+          python3 tools/textures.py
           echo "import {anim} from './anim.js'; anim({T, S, C, comp, car, me, drive: () => driving});" >> src/game.js
           echo "import {inside as interiors} from './inside.js'; interiors({T, S, C, comp});" >> src/game.js
           echo "import {roads} from './roads.js'; roads({T, R, S});" >> src/game.js
           echo "import {fly} from './fly.js'; fly({C, comp, me, drive: () => driving});" >> src/game.js
+          echo "import {photo} from './photo.js'; photo({T, R, S, C, comp, car, trunk, crown, drive: () => driving});" >> src/game.js
           sed -i "s/append(\[2 if foot else 7, p\])/append([{'trunk':14,'primary':12,'secondary':11,'tertiary':9,'residential':7,'service':4}.get(t['highway'], 2 if foot else 6), p])/" tools/map.py
           python3 tools/map.py
           npm i three@0.160.0 esbuild@0.23.0
