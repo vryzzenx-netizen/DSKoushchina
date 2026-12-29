@@ -1,220 +1,236 @@
 export function destroy({T, S, C, comp, car, me, walls, trunk, crown, grid, drive}) {
   const rnd = i => { const s = Math.sin(i * 91.7) * 43758.5; return s - Math.floor(s); };
-  const colors = [0x9a4f3f, 0xb98b5e, 0x8b5a35, 0x5f7f8f, 0xc9c2b2, 0x9aa58c, 0xd1a95a, 0xa8a9ad];
   const M = new T.Matrix4(), Q = new T.Quaternion(), P = new T.Vector3(), Z = new T.Vector3(),
     Y = new T.Vector3(0, 1, 0), col = new T.Color(), zero = new T.Matrix4().makeScale(0, 0, 0);
-  const houses = S.children.filter(o => o.isMesh && !o.isInstancedMesh && o.geometry.type === 'BufferGeometry');
-  const mat = new T.MeshStandardMaterial({map: walls.map, bumpMap: walls.bumpMap, roughnessMap: walls.roughnessMap, roughness: 1});
+  const CELL = 160, cellKey = (x, z) => Math.floor(x / CELL) + ',' + Math.floor(z / CELL);
 
-  function inst(geo, m, max) {
-    const o = new T.InstancedMesh(geo, m, max);
-    for (let i = 0; i < max; i++) { o.setMatrixAt(i, zero); o.setColorAt(i, col.set(0xffffff)); }
-    o.frustumCulled = false; o.castShadow = o.receiveShadow = true;
-    S.add(o);
-    return o;
+  // Оптимизация
+  const ratio = Math.min(devicePixelRatio, 1.25); // ещё лагает: поставь 1
+  comp.renderer.setPixelRatio(ratio);
+  comp.setPixelRatio(ratio);
+  S.children.find(o => o.isDirectionalLight).shadow.mapSize.set(1024, 1024);
+  S.children.find(o => o.getRenderTarget)?.getRenderTarget().setSize(256, 256);
+  S.children.find(o => o.isPoints && o.material.isShaderMaterial)?.geometry.setDrawRange(0, 5000);
+  const total = trunk.count, keep = Math.min(total, 4000);
+  for (let i = 0; i < keep; i++)
+    for (const o of [trunk, crown]) { o.getMatrixAt(Math.floor(i * total / keep), M); o.setMatrixAt(i, M); }
+  trunk.count = crown.count = keep;
+
+  // Дома и дороги делим на участки
+  const chunks = new Map();
+  const sources = S.children.filter(o => o.isMesh && !o.isInstancedMesh && o.geometry.type === 'BufferGeometry');
+  for (const src of sources) {
+    const p = src.geometry.attributes.position.array, u = src.geometry.attributes.uv.array;
+    for (let i = 0; i < p.length / 3; i += 3) {
+      const tri = [0, 1, 2].map(j => [p[(i+j)*3], p[(i+j)*3+1], p[(i+j)*3+2], u[(i+j)*2], u[(i+j)*2+1]]);
+      const x = (tri[0][0] + tri[1][0] + tri[2][0]) / 3, z = (tri[0][2] + tri[1][2] + tri[2][2]) / 3;
+      const k = src.uuid + cellKey(x, z);
+      if (!chunks.has(k)) chunks.set(k, {src, tris: [], x, z});
+      chunks.get(k).tris.push(tri);
+    }
+    S.remove(src);
   }
-  function put(o, i, x, y, z, a, sx, sy, sz, c) {
-    o.setMatrixAt(i, M.compose(P.set(x, y, z), Q.setFromAxisAngle(Y, a), Z.set(sx, sy, sz)));
-    if (c !== undefined) { o.setColorAt(i, col.set(c)); o.instanceColor.needsUpdate = true; }
-    o.instanceMatrix.needsUpdate = true;
+  function rebuild(c) {
+    const pos = [], uv = [];
+    for (const t of c.tris) for (const v of t) { pos.push(v[0], v[1], v[2]); uv.push(v[3], v[4]); }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    c.mesh.geometry.dispose();
+    c.mesh.geometry = g;
+  }
+  for (const c of chunks.values()) {
+    c.mesh = new T.Mesh(new T.BufferGeometry(), c.src.material);
+    c.mesh.onBeforeRender = c.src.onBeforeRender;
+    c.mesh.castShadow = c.mesh.receiveShadow = true;
+    rebuild(c);
+    S.add(c.mesh);
   }
 
-  // Обломки с физикой
-  const deb = inst(new T.BoxGeometry(1, 1, 1), mat, 700), bits = [];
-  let next = 0;
-  function debris(x, y, z, c, size = .4, power = 6) {
-    bits[next] = {x, y, z, vx: (Math.random() - .5) * power, vy: Math.random() * power, vz: (Math.random() - .5) * power,
-      a: Math.random() * 6, s: size, t: 8};
-    put(deb, next, x, y, z, 0, size, size, size, c);
-    next = (next + 1) % 700;
-  }
-
-  // Особенности домов: трубы, шпили, крыльцо с колоннами, балконы, антенны
-  const boxes = inst(new T.BoxGeometry(1, 1, 1), mat, 9000), cones = inst(new T.ConeGeometry(.7, 1, 4), mat, 600);
-  const extras = new Map(), lots = new Map();
-  let nb = 0, nc = 0;
+  // Детали домов
+  const mat = new T.MeshStandardMaterial({map: walls.map, roughness: .9});
+  const boxGeo = new T.BoxGeometry(1, 1, 1), lists = new Map(), details = [];
   MAP.b.forEach(([h, p], i) => {
     const xs = p.map(q => q[0]), zs = p.map(q => q[1]);
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
-    for (let x = Math.floor(Math.min(...xs) / 20); x <= Math.floor(Math.max(...xs) / 20); x++)
-      for (let z = Math.floor(Math.min(...zs) / 20); z <= Math.floor(Math.max(...zs) / 20); z++) {
-        if (!lots.has(x + ',' + z)) lots.set(x + ',' + z, []);
-        lots.get(x + ',' + z).push(i);
-      }
-    const list = [], type = Math.floor(rnd(i + .2) * 6);
-    const [a, b] = p, ang = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
-    let mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
-    const l = Math.hypot(mx - cx, mz - cz) || 1, ox = (mx - cx) / l, oz = (mz - cz) / l;
-    const box = (x, y, z, sx, sy, sz, c) => {
-      if (nb < 9000) { put(boxes, nb, x, y, z, ang, sx, sy, sz, c); list.push([boxes, nb++, x, y, z, c]); }
+    const box = (x, y, z, sx, sy, sz, c, a = 0) => {
+      const k = cellKey(cx, cz);
+      if (!lists.has(k)) lists.set(k, {cx, cz, items: []});
+      lists.get(k).items.push({x, y, z, sx, sy, sz, c, a});
     };
-    const cone = (x, y, z, r, tall, c) => {
-      if (nc < 600) { put(cones, nc, x, y, z, ang + .78, r, tall, r, c); list.push([cones, nc++, x, y, z, c]); }
-    };
-    if (type === 0) box(cx + 1, h + 2, cz, .8, 3, .8, 0x8a3b2e);
-    if (type === 1 && h > 5) { box(cx, h + 2, cz, 3, 4, 3, 0xd8d0c0); cone(cx, h + 6.5, cz, 3.2, 5, 0x2f6b55); }
-    if (type === 2) {
-      mx += ox * 1.2; mz += oz * 1.2;
-      box(mx, 3, mz, 4, .3, 2.6, 0x8b3028);
-      for (const s of [-1.7, 1.7]) box(mx + Math.cos(ang) * s + ox, 1.5, mz - Math.sin(ang) * s + oz, .3, 3, .3, 0xffffff);
-    }
-    if (type === 3) for (let y = 3; y < h - 1; y += 3) box(mx + ox * .6, y, mz + oz * .6, 2.5, 1, 1.2, 0x55606a);
-    if (type === 4) { box(cx, h + 3, cz, .15, 6, .15, 0x999999); box(cx, h + 5, cz, 2, .12, .12, 0xff3333); }
-    extras.set(i, list);
-  });
-
-  // Блоки разрушаемых домов
-  const vox = inst(new T.BoxGeometry(1, 1, 1), mat, 40000), cells = new Map(), owned = new Map();
-  let used = 0;
-  vox.count = 0;
-  const ck = (x, y, z) => Math.floor(x) + ',' + Math.floor(y) + ',' + Math.floor(z);
-  const inside = (x, z, p) => p.reduce((c, a, i) => {
-    const q = p[(i + 1) % p.length];
-    return (a[1] > z) !== (q[1] > z) && x < (q[0] - a[0]) * (z - a[1]) / (q[1] - a[1]) + a[0] ? !c : c;
-  }, false);
-
-  function shatter(n) {
-    if (owned.has(n)) return;
-    const [h, p] = MAP.b[n], list = [], c = colors[Math.floor(rnd(n) * 8)];
-    owned.set(n, list);
-    const add = (x, y, z, a, sy, color) => {
-      if (used >= 40000) return;
-      const v = {x, y, z, i: used++, c: color, live: true};
-      put(vox, v.i, x, y, z, a, 1.02, sy, .5, color);
-      if (sy < .5) put(vox, v.i, x, y, z, 0, 1.05, sy, 1.05);
-      list.push(v);
-      const k = ck(x, y, z);
-      if (!cells.has(k)) cells.set(k, []);
-      cells.get(k).push(v);
-    };
-    p.forEach((a, j) => {
-      const b = p[(j + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.ceil(l);
-      const ang = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
-      for (let s = 0; s < m; s++) for (let y = 0; y < Math.ceil(h); y++) {
-        const t = (s + .5) / m;
-        add(a[0] + (b[0] - a[0]) * t, y + .5, a[1] + (b[1] - a[1]) * t, ang, 1, y % 3 === 1 && s % 3 === 1 ? 0x243647 : c);
+    let long = 0;
+    p.forEach((q, j) => {
+      const s = p[(j + 1) % p.length], dx = s[0] - q[0], dz = s[1] - q[1], l = Math.hypot(dx, dz) || 1;
+      let nx = -dz / l, nz = dx / l;
+      if (nx * (q[0] + dx / 2 - cx) + nz * (q[1] + dz / 2 - cz) < 0) { nx = -nx; nz = -nz; }
+      const a = Math.atan2(-dz, dx);
+      const at = (d, out, y, sx, sy, sz, c) =>
+        box(q[0] + dx * d / l + nx * out, y, q[1] + dz * d / l + nz * out, sx, sy, sz, c, a);
+      if (h < 12) return;
+      for (let d = 0; d < l; d += 4) at(d + Math.min(4, l - d) / 2, 0, h + .25, Math.min(4, l - d), .5, .4, 0x777a7d);
+      if (l < 15) return;
+      for (let d = 5; d < l - 3; d += 9.6) for (let y = 3.6; y < h - 1; y += 3)
+        at(d, .5, y, 2.8, 1.1, .9, [0xd8d8d0, 0x7fa0b0, 0xb0795a][Math.floor(rnd(i + d) * 3)]);
+      if (l > long && l > 30) long = l;
+      if (l === long) for (let d = 9.8; d < l - 4; d += 16) {
+        at(d, .08, 1.15, 1.3, 2.3, .12, 0x5a2f22);
+        at(d, .8, 2.65, 2.6, .2, 1.6, 0x9a9a95);
       }
     });
-    const xs = p.map(q => q[0]), zs = p.map(q => q[1]);
-    for (let x = Math.min(...xs) + .5; x < Math.max(...xs); x++)
-      for (let z = Math.min(...zs) + .5; z < Math.max(...zs); z++)
-        if (inside(x, z, p)) add(x, h, z, 0, .3, 0xdde6f0);
-    vox.count = used;
-    // прячем целый дом и его стены для столкновений
-    const key = (x, z) => Math.round(Math.fround(x) * 10) + ',' + Math.round(Math.fround(z) * 10);
-    const set = new Set(p.map(q => key(...q)));
-    if (p.length === 4) set.add(key((p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2));
-    for (const o of houses) {
-      const at = o.geometry.attributes.position, d = at.array;
-      for (let k = 0; k < d.length; k += 9)
-        if ([0, 3, 6].every(q => set.has(key(d[k + q], d[k + q + 2])))) { d.fill(0, k, k + 9); at.needsUpdate = true; }
-    }
-    const pts = new Set(p);
-    for (const [k, seg] of grid) grid.set(k, seg.filter(([a]) => !pts.has(a)));
-    for (const [o, i, x, y, z, color] of extras.get(n)) { o.setMatrixAt(i, zero); o.instanceMatrix.needsUpdate = true; debris(x, y, z, color, 1); }
+    if (h >= 12) box(cx, h + .7, cz, 2, 1.4, 2, 0x8d8d88);
+    else if (p.length <= 6) box(cx + 1, h + 2, cz, .7, 2.6, .7, 0x8a3b2e);
+  });
+  for (const l of lists.values()) {
+    l.mesh = new T.InstancedMesh(boxGeo, mat, l.items.length);
+    l.items.forEach((d, i) => {
+      l.mesh.setMatrixAt(i, M.compose(P.set(d.x, d.y, d.z), Q.setFromAxisAngle(Y, d.a), Z.set(d.sx, d.sy, d.sz)));
+      l.mesh.setColorAt(i, col.set(d.c));
+      details.push({...d, mesh: l.mesh, i, live: true});
+    });
+    l.mesh.computeBoundingSphere();
+    l.mesh.castShadow = true;
+    S.add(l.mesh);
   }
 
-  function kill(v, power) {
-    v.live = false;
-    vox.setMatrixAt(v.i, zero);
-    vox.instanceMatrix.needsUpdate = true;
-    if (Math.random() < .6) debris(v.x, v.y, v.z, v.c, .25 + Math.random() * .4, power);
+  // Обломки
+  const deb = new T.InstancedMesh(boxGeo, new T.MeshStandardMaterial({roughness: .9}), 250), bits = [];
+  for (let i = 0; i < 250; i++) { deb.setMatrixAt(i, zero); deb.setColorAt(i, col); }
+  deb.frustumCulled = false;
+  S.add(deb);
+  let next = 0;
+  function debris(x, y, z, c, size, power) {
+    bits[next] = {x, y, z, vx: (Math.random() - .5) * power, vy: Math.random() * power,
+      vz: (Math.random() - .5) * power, a: Math.random() * 6, s: size, t: 4};
+    deb.setColorAt(next, col.set(c));
+    deb.instanceColor.needsUpdate = true;
+    next = (next + 1) % 250;
   }
-  // Всё, что не связано с землёй, падает
-  function collapse(list) {
-    const h = new Map(), k = (x, y, z) => Math.floor(x / 2) + ',' + Math.floor(y / 2) + ',' + Math.floor(z / 2);
-    const alive = list.filter(v => v.live);
-    for (const v of alive) {
-      v.ok = v.y < 1;
-      const q = k(v.x, v.y, v.z);
-      if (!h.has(q)) h.set(q, []);
-      h.get(q).push(v);
+  const tints = new Map();
+  function tint(m) {
+    if (!tints.has(m)) {
+      const d = m.map.image.getContext('2d').getImageData(3, 100, 1, 1).data;
+      tints.set(m, (d[0] << 16) | (d[1] << 8) | d[2]);
     }
-    const stack = alive.filter(v => v.ok);
-    while (stack.length) {
-      const v = stack.pop();
-      for (const i of [-2, 0, 2]) for (const j of [-2, 0, 2]) for (const l of [-2, 0, 2])
-        for (const u of h.get(k(v.x + i, v.y + j, v.z + l)) || [])
-          if (!u.ok && Math.hypot(u.x - v.x, u.y - v.y, u.z - v.z) < 1.8) { u.ok = true; stack.push(u); }
+    return tints.get(m);
+  }
+
+  // Дыра в стене или крыше: режем только треугольники рядом с попаданием
+  const tr = new T.Triangle(), ball = new T.Vector3();
+  const mid = (a, b) => a.map((v, i) => (v + b[i]) / 2);
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  function cut(t, r, out, gone) {
+    tr.a.fromArray(t[0]); tr.b.fromArray(t[1]); tr.c.fromArray(t[2]);
+    const jag = r * (.9 + Math.random() * .2);
+    if (tr.closestPointToPoint(ball, P).distanceTo(ball) > jag) return out.push(t);
+    if (t.every(v => Math.hypot(v[0] - ball.x, v[1] - ball.y, v[2] - ball.z) < jag)) return gone.push(t);
+    const e = [dist(t[0], t[1]), dist(t[1], t[2]), dist(t[2], t[0])], i = e.indexOf(Math.max(...e));
+    if (e[i] > .7) {
+      const a = t[i], b = t[(i + 1) % 3], c = t[(i + 2) % 3], m = mid(a, b);
+      cut([a, m, c], r, out, gone);
+      cut([m, b, c], r, out, gone);
+    } else {
+      tr.getMidpoint(P);
+      (P.distanceTo(ball) < jag ? gone : out).push(t);
     }
-    for (const v of alive) if (!v.ok) kill(v, 2);
+  }
+
+  // Проход сквозь пробоину
+  function openGrid(at, r) {
+    const rh = Math.sqrt(Math.max(0, r * r - (at.y - 1) ** 2));
+    if (rh < .7) return;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const k = Math.floor(at.x / 20 + i) + ',' + Math.floor(at.z / 20 + j);
+      if (!grid.has(k)) continue;
+      grid.set(k, grid.get(k).flatMap(([a, b]) => {
+        const x = b[0] - a[0], z = b[1] - a[1], l2 = x * x + z * z || 1;
+        const t = ((at.x - a[0]) * x + (at.z - a[1]) * z) / l2;
+        const d = Math.hypot(a[0] + x * t - at.x, a[1] + z * t - at.z);
+        if (d >= rh) return [[a, b]];
+        const w = Math.sqrt((rh * rh - d * d) / l2), point = s => [a[0] + x * s, a[1] + z * s], res = [];
+        if (t + w < 0 || t - w > 1) return [[a, b]];
+        if (t - w > 0) res.push([a, point(t - w)]);
+        if (t + w < 1) res.push([point(t + w), b]);
+        return res;
+      }));
+    }
   }
 
   const trees = [];
-  for (let i = 0; i < trunk.count; i++) { trunk.getMatrixAt(i, M); trees.push([M.elements[12], M.elements[14], i, true]); }
-  const forest = new Map();
-  for (const t of trees) {
-    const k = Math.floor(t[0] / 20) + ',' + Math.floor(t[1] / 20);
-    if (!forest.has(k)) forest.set(k, []);
-    forest.get(k).push(t);
-  }
-  const around = (map, x, z) => [-1, 0, 1].flatMap(i => [-1, 0, 1].flatMap(j =>
-    map.get((Math.floor(x / 20) + i) + ',' + (Math.floor(z / 20) + j)) || []));
+  for (let i = 0; i < keep; i++) { trunk.getMatrixAt(i, M); trees.push({x: M.elements[12], z: M.elements[14], i, live: true}); }
 
   const flash = new T.PointLight(0xffaa44, 0, 40);
   S.add(flash);
   function blast(at, r) {
-    for (const n of new Set(around(lots, at.x, at.z))) {
-      const [h, p] = MAP.b[n];
-      const near = inside(at.x, at.z, p) || p.some((a, j) => {
-        const b = p[(j + 1) % p.length];
-        return new T.Line3(new T.Vector3(a[0], 0, a[1]), new T.Vector3(b[0], 0, b[1]))
-          .closestPointToPoint(P.set(at.x, 0, at.z), true, Z).distanceTo(P) < r;
-      });
-      if (near && at.y < h + r) shatter(n);
+    ball.copy(at);
+    for (const c of chunks.values()) {
+      const s = c.mesh.geometry.boundingSphere;
+      if (!s || s.center.distanceTo(at) > s.radius + r) continue;
+      const out = [], gone = [];
+      for (const t of c.tris) {
+        if (Math.max(t[0][1], t[1][1], t[2][1]) < .5) out.push(t); // дороги целы
+        else cut(t, r, out, gone);
+      }
+      if (!gone.length) continue;
+      c.tris = out;
+      rebuild(c);
+      for (let i = 0; i < Math.min(30, gone.length); i++) {
+        const v = gone[Math.floor(Math.random() * gone.length)][0];
+        debris(v[0], v[1], v[2], tint(c.mesh.material), .2 + Math.random() * .35, r * 2);
+      }
     }
-    for (const list of owned.values()) {
-      let hit = false;
-      for (const v of list) if (v.live && Math.hypot(v.x - at.x, v.y - at.y, v.z - at.z) < r) { kill(v, r * 3); hit = true; }
-      if (hit) collapse(list);
+    for (const d of details) if (d.live && Math.hypot(d.x - at.x, d.y - at.y, d.z - at.z) < r + .7) {
+      d.live = false;
+      d.mesh.setMatrixAt(d.i, zero);
+      d.mesh.instanceMatrix.needsUpdate = true;
+      debris(d.x, d.y, d.z, d.c, .6, r * 2);
     }
-    for (const t of around(forest, at.x, at.z)) if (t[3] && Math.hypot(t[0] - at.x, t[1] - at.z) < r + .5 && at.y < 8) {
-      t[3] = false;
-      for (const o of [trunk, crown]) { o.setMatrixAt(t[2], zero); o.instanceMatrix.needsUpdate = true; }
-      for (let i = 0; i < 12; i++) debris(t[0], 1 + i * .5, t[1], i < 4 ? 0x57402f : 0x2f6b45, .5, 5);
+    for (const t of trees) if (t.live && at.y < 8 && Math.hypot(t.x - at.x, t.z - at.z) < r + .5) {
+      t.live = false;
+      for (const o of [trunk, crown]) { o.setMatrixAt(t.i, zero); o.instanceMatrix.needsUpdate = true; }
+      for (let i = 0; i < 8; i++) debris(t.x, 1 + i * .6, t.z, i < 3 ? 0x57402f : 0x2f6b45, .5, 5);
     }
-    for (let i = 0; i < r * 3; i++) debris(at.x, at.y, at.z, 0xffcc66, .12, r * 4);
-    flash.position.copy(at); flash.intensity = r * 60;
+    openGrid(at, r);
+    flash.position.copy(at);
+    flash.intensity = r * 60;
   }
 
-  function solid(q) {
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++)
-      for (const v of cells.get(ck(q.x + i, q.y + j, q.z + k)) || [])
-        if (v.live && Math.hypot(v.x - q.x, v.y - q.y, v.z - q.z) < .75) return true;
-    return q.y <= 0
-      || around(lots, q.x, q.z).some(n => !owned.has(n) && q.y < MAP.b[n][0] && inside(q.x, q.z, MAP.b[n][1]))
-      || (q.y < 7 && around(forest, q.x, q.z).some(t => t[3] && Math.hypot(t[0] - q.x, t[1] - q.z) < 1));
-  }
+  // Луч выстрела
+  const ray = new T.Raycaster();
   function cast(from, dir, range, start = 0) {
+    ray.set(from.clone().addScaledVector(dir, start), dir);
+    ray.far = range;
+    const near = [...chunks.values()].filter(c => Math.hypot(c.x - from.x, c.z - from.z) < range + CELL * 1.5);
+    const wall = ray.intersectObjects(near.map(c => c.mesh), false)[0];
     const q = new T.Vector3();
-    for (let d = start; d < start + range; d += .4) if (solid(q.copy(from).addScaledVector(dir, d))) return q;
+    for (let d = 0; d < (wall ? wall.distance : range); d += .5) {
+      q.copy(ray.ray.origin).addScaledVector(dir, d);
+      if (q.y <= 0 || (q.y < 7 && trees.some(t => t.live && Math.abs(t.x - q.x) < 1 && Math.abs(t.z - q.z) < 1))) return q;
+    }
+    return wall?.point;
   }
 
   // Оружие, вид от 1 и 3 лица
-  const guns = [{n: 'Кувалда', r: 1.6, range: 3.5, c: 0x8a5a30, s: [.12, .12, .8]},
-    {n: 'Дробовик', r: 1.1, range: 40, c: 0x333333, s: [.1, .14, 1]},
-    {n: 'Ракетница', r: 5, c: 0x3d5a30, s: [.25, .25, 1.1]},
-    {n: 'Динамит', r: 8, range: 12, c: 0xcc2222, s: [.15, .15, .4]}];
-  let gun = 0, third = false, wait = 0, last = performance.now();
+  const guns = [{n: 'Кувалда', r: 1.3, range: 3.5, s: [.12, .12, .8]},
+    {n: 'Дробовик', r: .9, range: 40, s: [.1, .14, 1]},
+    {n: 'Ракетница', r: 3.2, s: [.25, .25, 1.1]},
+    {n: 'Динамит', r: 5, range: 12, s: [.15, .15, .4]}];
+  let gun = 0, third = false, wait = 0, last = performance.now(), tick = 0;
   const rockets = [], bombs = [];
   S.add(C);
-  const hand = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial({roughness: .5, metalness: .4}));
+  const hand = new T.Mesh(boxGeo, new T.MeshStandardMaterial());
   C.add(hand);
   const man = new T.Group();
-  for (const [w, h, y, c] of [[.6, .8, 1.1, 0x2b4a7a], [.35, .35, 1.7, 0xd8a080], [.45, .7, .35, 0x222222]]) {
-    const m = new T.Mesh(new T.BoxGeometry(w, h, .35), new T.MeshStandardMaterial({color: c}));
-    m.position.y = y; m.castShadow = true; man.add(m);
-  }
+  const body = new T.Mesh(new T.BoxGeometry(.6, .8, .35), mat);
+  man.add(body);
   S.add(man);
   const button = (text, css, fn) => {
     const b = document.body.appendChild(document.createElement('button'));
     b.textContent = text; b.style.cssText = css; b.onpointerdown = fn;
     return b;
   };
-  const choose = () => {
-    const g = guns[gun];
-    weapon.textContent = g.n; hand.scale.set(...g.s); hand.material.color.set(g.c);
-  };
+  const choose = () => { weapon.textContent = guns[gun].n; hand.scale.set(...guns[gun].s); };
   const weapon = button('', 'position:fixed;right:12px;top:68px', () => { gun = (gun + 1) % 4; choose(); });
   button('Вид 1 / 3', 'position:fixed;right:12px;top:122px', () => third = !third);
   button('ОГОНЬ', 'position:fixed;right:185px;bottom:30px;padding:24px;border-radius:50%;background:#c22b', () => {
@@ -225,51 +241,51 @@ export function destroy({T, S, C, comp, car, me, walls, trunk, crown, grid, driv
     if (gun === 2) return rockets.push({p: from.addScaledVector(dir, skip), d: dir, t: 4});
     const hit = cast(from, dir, g.range, skip);
     if (gun === 3) {
-      const b = new T.Mesh(hand.geometry, new T.MeshBasicMaterial({color: 0xff2222}));
+      const b = new T.Mesh(boxGeo, new T.MeshBasicMaterial({color: 0xff2222}));
       b.scale.set(.3, .5, .3);
       b.position.copy(hit || from.addScaledVector(dir, skip + 4));
-      S.add(b); bombs.push({b, t: 3});
+      S.add(b);
+      bombs.push({b, t: 3});
     } else if (hit) blast(hit, g.r);
   });
   button('+', 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:none;border:0;color:#fff;pointer-events:none');
   choose();
-  const shell = inst(new T.SphereGeometry(.25), new T.MeshBasicMaterial(), 8);
 
-  // Обновление перед каждым кадром
   const render = comp.render.bind(comp);
   comp.render = () => {
     const now = performance.now(), dt = Math.min((now - last) / 1000, .05);
     last = now; wait -= dt; flash.intensity *= .85;
+    let moved = false;
     bits.forEach((b, i) => {
       if (!b || b.t <= 0) return;
       b.t -= dt; b.vy -= 14 * dt;
       b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
       if (b.y < b.s / 2) { b.y = b.s / 2; b.vy *= -.3; b.vx *= .8; b.vz *= .8; } else b.a += dt * 3;
       const s = b.t > 0 ? b.s : 0;
-      put(deb, i, b.x, b.y, b.z, b.a, s, s, s);
+      deb.setMatrixAt(i, M.compose(P.set(b.x, b.y, b.z), Q.setFromAxisAngle(Y, b.a), Z.set(s, s, s)));
+      moved = true;
     });
-    for (let i = 0; i < 8; i++) shell.setMatrixAt(i, zero);
+    if (moved) deb.instanceMatrix.needsUpdate = true;
     for (let i = rockets.length - 1; i >= 0; i--) {
-      const r = rockets[i];
-      const hit = cast(r.p, r.d, 40 * dt + .4);
-      r.p.addScaledVector(r.d, 40 * dt); r.t -= dt;
-      if (hit || r.t < 0) { blast(hit || r.p, 5); rockets.splice(i, 1); }
-      else if (i < 8) shell.setMatrixAt(i, M.makeTranslation(r.p.x, r.p.y, r.p.z));
+      const r = rockets[i], hit = cast(r.p, r.d, 40 * dt + .4);
+      r.p.addScaledVector(r.d, 40 * dt);
+      r.t -= dt;
+      debris(r.p.x, r.p.y, r.p.z, 0xffaa33, .2, 1);
+      if (hit || r.t < 0) { blast(hit || r.p, 3.2); rockets.splice(i, 1); }
     }
-    shell.instanceMatrix.needsUpdate = true;
     for (let i = bombs.length - 1; i >= 0; i--) {
       const b = bombs[i];
-      if ((b.t -= dt) < 0) { blast(b.b.position, 8); S.remove(b.b); bombs.splice(i, 1); }
+      if ((b.t -= dt) < 0) { blast(b.b.position, 5); S.remove(b.b); bombs.splice(i, 1); }
     }
-    // столкновения с блоками
-    const p = drive() ? car.position : me, rad = drive() ? 1.5 : .6;
-    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const y of [0, 1])
-      for (const v of cells.get(ck(p.x + i, y, p.z + j)) || []) {
-        const dx = p.x - v.x, dz = p.z - v.z, d = Math.hypot(dx, dz);
-        if (v.live && d < rad && d > 0) { p.x += dx / d * (rad - d); p.z += dz / d * (rad - d); }
-      }
+    // дальнее не рисуем
+    if (tick++ % 15 === 0) {
+      S.fog.near = 60; S.fog.far = 420;
+      for (const c of chunks.values()) c.mesh.visible = Math.hypot(c.x - C.position.x, c.z - C.position.z) < 450;
+      for (const l of lists.values()) l.mesh.visible = Math.hypot(l.cx - C.position.x, l.cz - C.position.z) < 280;
+    }
     man.visible = third && !drive();
-    man.position.copy(me); man.rotation.y = C.rotation.y;
+    man.position.copy(me);
+    man.rotation.y = C.rotation.y;
     hand.visible = !third && !drive();
     hand.position.set(.35, -.3, -.8 + Math.max(wait, 0) * .25);
     if (third) {
