@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' version '8.5.0' }
+android {
+    namespace 'com.winter.game'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.winter.game'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+}
