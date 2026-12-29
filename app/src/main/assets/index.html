@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+body{margin:0;overflow:hidden;touch-action:none;user-select:none;font:14px sans-serif;color:#fff}
+canvas{display:block}
+#ui{position:fixed;right:12px;top:12px;display:flex;gap:8px}
+button{padding:14px;border:0;border-radius:12px;background:#0008;color:#fff}
+#joy{position:fixed;left:40px;bottom:40px;width:120px;height:120px;border-radius:50%;border:2px solid #fff8;pointer-events:none}
+#info{position:fixed;left:12px;top:12px;text-shadow:0 0 4px #000}
+</style>
+<div id="joy"></div><div id="info"></div>
+<div id="ui"><button id="spawn">Спавн машины</button><button id="enter">Сесть / выйти</button><button id="time">Время +3ч</button></div>
+<script src="map.js"></script>
+<script src="game.js"></script>
