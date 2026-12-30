@@ -1,15 +1,288 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;900&display=swap">
 <style>
-body{margin:0;overflow:hidden;touch-action:none;user-select:none;font:14px sans-serif;color:#fff}
+*{font-family:Montserrat,sans-serif!important;-webkit-tap-highlight-color:transparent}
+body{margin:0;overflow:hidden;background:#000;touch-action:none;user-select:none;color:#fff;font-size:13px;font-weight:600}
 canvas{display:block}
-#ui{position:fixed;right:12px;top:12px;display:flex;gap:8px}
-button{padding:14px;border:0;border-radius:12px;background:#0008;color:#fff}
-#joy{position:fixed;left:40px;bottom:40px;width:120px;height:120px;border-radius:50%;border:2px solid #fff8;pointer-events:none}
-#info{position:fixed;left:12px;top:12px;text-shadow:0 0 4px #000}
+button{padding:11px 14px;border:1px solid #fff3;border-radius:14px;background:#0c1018b0;color:#fff;font-weight:600}
+button:active{transform:scale(.92);filter:brightness(1.6)}
+.screen{position:fixed;inset:0;z-index:100;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+#word{font-size:9vw;font-weight:900;height:1.3em;letter-spacing:2px}
+#word span{display:inline-block;animation:pop .35s}
+@keyframes pop{from{opacity:0;transform:scale(2.2)}}
+#stars{width:60vw;height:12vw}
+.big{width:260px;font-size:17px}
+#bar{width:60vw;height:12px;border:2px solid #fff;border-radius:8px;overflow:hidden}
+#fill{height:100%;width:0;background:linear-gradient(90deg,#e22,#26f);transition:width .4s}
+#ui{display:contents}
+#info{position:fixed;left:12px;top:8px;text-shadow:0 0 4px #000}
+#joy{position:fixed;left:40px;bottom:40px;width:120px;height:120px;border-radius:50%;border:2px solid #fff5;background:#0004;box-sizing:border-box;pointer-events:none;display:none}
+#knob{position:absolute;left:33px;top:33px;width:50px;height:50px;border-radius:50%;background:#fffc}
+.h{position:fixed!important;transform:none!important;margin:0!important;padding:0!important;font-size:11px}
+.top{top:32px!important;bottom:auto!important;right:auto!important;width:82px;height:38px}
+.rnd{top:auto!important;left:auto!important;width:52px;height:52px;border-radius:50%!important}
+.side{left:auto!important;bottom:auto!important;right:10px!important;width:150px;height:40px}
+.cross{left:50%!important;top:50%!important;transform:translate(-50%,-50%)!important;background:none!important;border:0!important;font-size:22px;pointer-events:none}
 </style>
-<div id="joy"></div><div id="info"></div>
-<div id="ui"><button id="spawn">Спавн машины</button><button id="enter">Сесть / выйти</button><button id="time">Время +3ч</button></div>
-<script src="map.js"></script>
-<script src="game.js"></script>
+
+<div id="intro" class="screen" style="display:flex">
+  <canvas id="stars" width="600" height="120"></canvas>
+  <div id="word"></div>
+</div>
+<div id="menu" class="screen">
+  <div style="font-size:40px;font-weight:900">ДСКоушчына</div>
+  <button class="big" id="start" style="background:#c22">СТАРТ</button>
+  <button class="big" id="gfxBtn">ГРАФИКА</button>
+</div>
+<div id="gfx" class="screen">
+  <div id="presets"></div>
+  <div id="opts" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>
+  <button class="big" id="back">СОХРАНИТЬ</button>
+</div>
+<div id="load" class="screen">
+  <div>ЗАГРУЗКА КАРТЫ</div>
+  <div id="bar"><div id="fill"></div></div>
+  <div id="pct">0%</div>
+</div>
+
+<div id="joy"><div id="knob"></div></div><div id="info"></div>
+<div id="ui"><button id="spawn">Машина</button><button id="enter">Сесть</button><button id="time">Время</button></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const show = id => document.querySelectorAll('.screen').forEach(s => s.style.display = s.id === id ? 'flex' : 'none');
+const store = (s, k, v) => { try { return v === undefined ? s.getItem(k) : s.setItem(k, v); } catch (e) { return null; } };
+
+// Звёзды розыска (шейдер)
+const gl = $('stars').getContext('webgl');
+const prog = gl.createProgram();
+for (const [type, src] of [[gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0,1);}'],
+  [gl.FRAGMENT_SHADER, `precision mediump float;uniform float t;
+float star(vec2 p,float r,float rf){const vec2 k1=vec2(.809017,-.587785),k2=vec2(-.809017,-.587785);
+p.x=abs(p.x);p-=2.*max(dot(k1,p),0.)*k1;p-=2.*max(dot(k2,p),0.)*k2;p.x=abs(p.x);p.y-=r;
+vec2 b=rf*vec2(.587785,.809017)-vec2(0,1);float h=clamp(dot(p,b)/dot(b,b),0.,r);return length(p-b*h)*sign(p.y*b.x-p.x*b.y);}
+void main(){vec2 p=(gl_FragCoord.xy-vec2(300,60))/60.;vec3 c=vec3(0);
+for(int i=0;i<5;i++){float n=float(i),d=star(p-vec2((n-2.)*1.8,0),.75,.45);
+vec3 col=mix(vec3(1,.08,.1),vec3(.1,.35,1),step(.5,fract(t*1.6+n*.5)));
+c+=col*(smoothstep(.03,-.03,d)+exp(-7.*max(d,0.))*.45);c+=smoothstep(.04,0.,abs(d))*.5;}
+gl_FragColor=vec4(c,1);}`]]) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  gl.attachShader(prog, s);
+}
+gl.linkProgram(prog);
+gl.useProgram(prog);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+(function blink(ms) {
+  if ($('intro').style.display === 'none') return;
+  gl.uniform1f(gl.getUniformLocation(prog, 't'), (ms || 0) / 1000);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  requestAnimationFrame(blink);
+})();
+
+// Настройки графики
+const presets = {
+  'Низкие': {res: 'авто', dist: 230, shadow: 0, post: 0, pbr: 0, refl: 0, details: 0, tex: 0},
+  'Средние': {res: 'авто', dist: 320, shadow: 1, post: 0, pbr: 1, refl: 0, details: 1, tex: 0},
+  'Высокие': {res: 1.25, dist: 420, shadow: 1, post: 1, pbr: 1, refl: 1, details: 1, tex: 1}};
+let cfg = {...presets['Низкие'], ...JSON.parse(store(window.localStorage, 'gfx') || '{}')};
+const rows = [['res', 'Разрешение', ['авто', .75, 1, 1.25, 1.5]], ['dist', 'Дальность', [230, 320, 420]], ['shadow', 'Тени'],
+  ['post', 'Bloom'], ['pbr', 'PBR'], ['refl', 'Отражения'], ['details', 'Детали'], ['tex', 'Фототекстуры']];
+function button(parent, text, fn) {
+  const b = parent.appendChild(document.createElement('button'));
+  b.textContent = text;
+  b.onclick = fn;
+  return b;
+}
+function options() {
+  $('opts').textContent = '';
+  for (const [key, name, values = [0, 1]] of rows)
+    button($('opts'), name + ': ' + (values.length === 2 ? (cfg[key] ? 'вкл' : 'выкл') : cfg[key]),
+      () => { cfg[key] = values[(values.indexOf(cfg[key]) + 1) % values.length]; options(); });
+}
+for (const name in presets) button($('presets'), name, () => { cfg = {...presets[name]}; options(); });
+$('gfxBtn').onclick = () => { options(); show('gfx'); };
+$('back').onclick = () => { store(window.localStorage, 'gfx', JSON.stringify(cfg)); show('menu'); };
+
+// Загрузка
+const progress = n => { $('fill').style.width = n + '%'; $('pct').textContent = n + '%'; };
+const script = src => new Promise((ok, fail) => {
+  const s = document.body.appendChild(document.createElement('script'));
+  s.src = src;
+  s.onload = ok;
+  s.onerror = fail;
+});
+const wait = ms => new Promise(r => setTimeout(r, ms));
+window.onerror = msg => { if ($('load').style.display !== 'none') $('pct').textContent = 'Ошибка: ' + msg; };
+let failed = false;
+window.addEventListener('error', () => failed = true);
+async function start() {
+  show('load');
+  progress(5); await wait(100);
+  await script('map.js'); progress(35); await wait(200);
+  progress(55); await wait(400);
+  await script('game.js');
+  if (failed) return;
+  progress(85); await wait(600);
+  hud();
+  progress(100); await wait(400);
+  store(window.sessionStorage, 'run', '1');
+  $('load').style.display = 'none';
+  $('joy').style.display = 'block';
+}
+$('start').onclick = start;
+
+// Джойстик
+let finger = null;
+const knob = (x, y) => { $('knob').style.left = 33 + x + 'px'; $('knob').style.top = 33 + y + 'px'; };
+addEventListener('pointerdown', e => { if (e.target.tagName === 'CANVAS' && Math.hypot(e.clientX - 100, e.clientY - innerHeight + 100) < 110) finger = e.pointerId; });
+addEventListener('pointermove', e => {
+  if (e.pointerId !== finger) return;
+  const x = e.clientX - 100, y = e.clientY - innerHeight + 100, k = Math.min(1, 45 / Math.hypot(x, y));
+  knob(x * k, y * k);
+});
+addEventListener('pointerup', e => { if (e.pointerId === finger) { finger = null; knob(0, 0); } });
+
+// Расстановка кнопок и новая карта
+function hud() {
+  const layout = {'Машина': ['top', {left: 10}], 'Время': ['top', {left: 98}], 'Планшет': ['top', {left: 186}],
+    'Рация': ['top', {left: 274}], '⚙ Графика': ['top', {left: 362}],
+    'ОГОНЬ': ['rnd', {right: 18, bottom: 18}], 'Прыжок': ['rnd', {right: 80, bottom: 18}], 'Полёт': ['rnd', {right: 80, bottom: 78}],
+    'Сесть': ['rnd', {right: 142, bottom: 18}], '▲': ['rnd', {right: 18, bottom: 128}], '▼': ['rnd', {right: 80, bottom: 138}],
+    'Вид 1 / 3': ['side', {top: 186}], 'Кувалда': ['side', {top: 140}], '+': ['cross', {}]};
+  const place = () => document.querySelectorAll('body>button, #ui>button').forEach(b => {
+    const l = layout[b.textContent];
+    if (!l || b.dataset.h) return;
+    b.dataset.h = 1;
+    b.classList.add('h', l[0]);
+    for (const k in l[1]) b.style.setProperty(k, l[1][k] + 'px', 'important');
+  });
+  place();
+  setInterval(place, 500);
+
+  const kids = [...document.body.children];
+  const oldMini = kids.find(c => c.style.width === '150px'), oldBig = kids.find(c => c.style.height === '94vh');
+  const oldGo = kids.find(c => c.textContent === 'Телепорт');
+  if (!oldMini) return;
+  oldMini.style.visibility = 'hidden';
+  // позицию игрока берём из того, что рисует старая карта
+  const old = oldMini.getContext('2d'), arc = old.arc.bind(old);
+  let me = [0, 0], head = [0, -1], car = null;
+  old.arc = (x, y, ...rest) => {
+    const p = [(x - 375) * 4, (y - 300) * 4];
+    if (old.fillStyle === '#0066ff') { me = p; car = null; }
+    if (old.fillStyle === '#00ccff') head = p;
+    if (old.fillStyle === '#ff8800') car = p;
+    arc(x, y, ...rest);
+  };
+
+  const base = document.createElement('canvas');
+  base.width = 3000; base.height = 2400;
+  const b = base.getContext('2d');
+  b.fillStyle = '#dfe6ee'; b.fillRect(0, 0, 3000, 2400);
+  b.translate(1500, 1200);
+  const path = p => { b.beginPath(); p.forEach(q => b.lineTo(q[0], q[1])); };
+  window.mapExtra?.(b, path);
+  b.lineCap = 'round';
+  b.fillStyle = '#8fbf8f'; MAP.f.forEach(p => { path(p); b.fill(); });
+  b.fillStyle = '#9a6b5a'; MAP.b.forEach(([, p]) => { path(p); b.fill(); });
+  b.strokeStyle = '#555'; MAP.r.forEach(([w, p]) => { b.lineWidth = w; path(p); b.stroke(); });
+
+  const make = (tag, css) => {
+    const e = document.body.appendChild(document.createElement(tag));
+    e.style.cssText = 'position:fixed;' + css;
+    return e;
+  };
+  const mini = make('canvas', 'right:10px;top:10px;width:150px;height:120px;border:2px solid #fff;border-radius:14px');
+  mini.width = 300; mini.height = 240;
+  const full = make('canvas', 'left:0;top:0;width:100%;height:100%;z-index:50;display:none;touch-action:none');
+  const bar = make('div', 'left:50%;bottom:14px;transform:translateX(-50%);z-index:51;display:none;gap:8px;white-space:nowrap');
+  let zoom = .4, cx = 0, cz = 0, point = null;
+
+  function draw(c, x, z, k) {
+    const g = c.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#aab'; g.fillRect(0, 0, c.width, c.height);
+    g.setTransform(k, 0, 0, k, c.width / 2 - x * k, c.height / 2 - z * k);
+    g.drawImage(base, -1500, -1200);
+    const mark = (p, color, angle) => {
+      g.save();
+      g.translate(...p);
+      g.scale(1 / k, 1 / k);
+      g.beginPath();
+      if (angle === undefined) g.arc(0, 0, 10, 0, 7);
+      else { g.rotate(angle); g.moveTo(0, -18); g.lineTo(13, 14); g.lineTo(0, 7); g.lineTo(-13, 14); g.closePath(); }
+      g.fillStyle = color; g.strokeStyle = '#fff'; g.lineWidth = 3;
+      g.fill(); g.stroke();
+      g.restore();
+    };
+    if (car) mark(car, '#f80');
+    if (point) mark(point, '#e11');
+    mark(me, '#06f', Math.atan2(head[0] - me[0], me[1] - head[1]));
+  }
+  const redraw = () => draw(full, cx, cz, zoom);
+  setInterval(() => full.style.display === 'none' ? draw(mini, me[0], me[1], .9) : redraw(), 200);
+
+  const open = on => { full.style.display = on ? 'block' : 'none'; bar.style.display = on ? 'flex' : 'none'; };
+  mini.onclick = () => {
+    full.width = innerWidth; full.height = innerHeight;
+    [cx, cz] = me; point = null; open(true); redraw();
+  };
+  button(bar, 'Телепорт', () => {
+    if (!point) return;
+    oldBig.getBoundingClientRect = () => ({left: 0, top: 0, width: 3000, height: 2400});
+    oldBig.onclick({clientX: point[0] + 1500, clientY: point[1] + 1200});
+    oldGo.onclick();
+    open(false);
+  }).style.background = '#2a7';
+  button(bar, '+', () => { zoom = Math.min(4, zoom * 1.4); redraw(); });
+  button(bar, '−', () => { zoom = Math.max(.2, zoom / 1.4); redraw(); });
+  button(bar, 'Где я', () => { [cx, cz] = me; redraw(); });
+  button(bar, 'Закрыть', () => open(false));
+
+  const touches = new Map();
+  let moved = 0;
+  full.onpointerdown = e => { full.setPointerCapture(e.pointerId); if (!touches.size) moved = 0; touches.set(e.pointerId, [e.clientX, e.clientY]); };
+  full.onpointermove = e => {
+    const prev = touches.get(e.pointerId);
+    if (!prev) return;
+    const other = [...touches].find(t => t[0] !== e.pointerId)?.[1];
+    const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (other) {
+      const was = Math.hypot(prev[0] - other[0], prev[1] - other[1]) || 1;
+      zoom = Math.max(.2, Math.min(4, zoom * Math.hypot(e.clientX - other[0], e.clientY - other[1]) / was));
+      moved += 99;
+    }
+    cx -= dx / zoom / touches.size;
+    cz -= dy / zoom / touches.size;
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    redraw();
+  };
+  full.onpointerup = e => {
+    touches.delete(e.pointerId);
+    if (!touches.size && moved < 10) {
+      point = [cx + (e.clientX - innerWidth / 2) / zoom, cz + (e.clientY - innerHeight / 2) / zoom];
+      redraw();
+    }
+  };
+  full.onpointercancel = e => touches.delete(e.pointerId);
+}
+
+// Заставка
+if (store(window.sessionStorage, 'run')) start();
+else (async () => {
+  for (const letter of 'ДСКоушчына') {
+    await wait(220);
+    $('word').appendChild(document.createElement('span')).textContent = letter;
+  }
+  await wait(1800);
+  show('menu');
+})();
+</script>
