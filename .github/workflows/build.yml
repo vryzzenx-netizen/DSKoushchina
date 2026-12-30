@@ -25,13 +25,13 @@ jobs:
       - name: 3 Подготовка кода
         timeout-minutes: 4
         run: |
+          test -f src/podezd.js || { echo "НЕТ ФАЙЛА src/podezd.js"; exit 1; }
           python3 tools/patch.py
           python3 tools/flats.py
           sed -i 's/setJavaScriptEnabled(true);/setJavaScriptEnabled(true); w.getSettings().setDomStorageEnabled(true);/' app/src/main/java/com/winter/game/MainActivity.java
           if [ -f tools/car.py ]; then timeout 150 python3 tools/car.py; else echo 'export default ""' > src/carmodel.js; fi
           add() { if [ -f "src/$1.js" ]; then echo "$2" >> src/game.js; else echo "ПРОПУЩЕН src/$1.js"; fi; }
           add anim "import {anim} from './anim.js'; anim({T, S, C, comp, car, me, drive: () => driving});"
-          add inside "import {inside as interiors} from './inside.js'; interiors({T, S, C, comp});"
           add roads "import {roads} from './roads.js'; roads({T, R, S});"
           add fly "import {fly} from './fly.js'; fly({C, comp, me, drive: () => driving});"
           add photo "import {photo} from './photo.js'; photo({T, R, S, C, comp, car, trunk, crown, drive: () => driving});"
@@ -43,6 +43,7 @@ jobs:
           add perf "import {perf} from './perf.js'; perf({T, R, S, C, comp, car, crown, trunk});"
           add drones "import {drones} from './drones.js'; drones({T, S, C, comp, me, drive: () => driving});"
           add airstrike "import {airstrike} from './airstrike.js'; airstrike({T, S, C, comp, me, drive: () => driving});"
+          add podezd "import {podezd} from './podezd.js'; podezd({T, S, C, comp, me, drive: () => driving});"
           sed -i "s/antialias: true/antialias: false, powerPreference: 'high-performance'/" src/game.js
           if [ -f src/real.js ]; then sed -i "s/wait = 4;/wait = window.REFL ? 10 : 1e9;/" src/real.js; fi
           if [ -f src/photo.js ]; then sed -i "s/\[-.84, .84\]/[-.66, .66]/; s/\* 1.44/* .98/g" src/photo.js; fi
@@ -56,7 +57,11 @@ jobs:
                   if a not in s: print('НЕ НАЙДЕНО в', path, '->', a)
                   s = s.replace(a, b)
               open(path, 'w', encoding='utf-8').write(s)
-          edit('src/destroy.js', ('const ray = new T.Raycaster();', 'window.blast = blast;\n  const ray = new T.Raycaster();'))
+          edit('src/destroy.js',
+              ('const ray = new T.Raycaster();', 'window.blast = blast;\n  const ray = new T.Raycaster();'),
+              ('openGrid(at, r);\n    flash', 'openGrid(at, r);\n    window.podBlast?.(at, r);\n    flash'),
+              ('near.map(c => c.mesh), false)', 'near.map(c => c.mesh).concat(window.extraMeshes || []), false)'))
+          edit('src/drones.js', ('if (wall) explode();', 'if (wall || window.solid?.(drone.pos)) explode();'))
           if os.path.exists('src/drones2.js'):
               edit('src/drones.js',
                   ("['Разведчик (скоро)'], ['Баба-Яга (скоро)'], ['Дельта-крыло (скоро)'], ['Ланцет (скоро)']];",
