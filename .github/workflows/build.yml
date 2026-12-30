@@ -1,8 +1,6 @@
 name: APK
 on: [push, workflow_dispatch]
-concurrency:
-  group: apk
-  cancel-in-progress: true
+concurrency: {group: apk, cancel-in-progress: true}
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,23 +13,20 @@ jobs:
         with: {distribution: temurin, java-version: 17}
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.7'}
-
       - name: 1 Карта
         timeout-minutes: 6
-        run: |
-          curl -fL --connect-timeout 20 --max-time 100 --retry 2 -A "winter-game-build" -o map_osm.xml "https://api.openstreetmap.org/api/0.6/map?bbox=30.10867,55.15859,30.15249,55.17891"
-
+        run: curl -fL --connect-timeout 20 --max-time 100 --retry 2 -A "winter-game-build" -o map_osm.xml "https://api.openstreetmap.org/api/0.6/map?bbox=30.10867,55.15859,30.15249,55.17891"
       - name: 2 Текстуры
         timeout-minutes: 6
         run: |
           if [ -f tools/textures.py ] && timeout 240 python3 -u tools/textures.py; then
             sed -i "s/^export default /export default JSON.parse(globalThis.localStorage?.getItem('gfx') || '{}').tex ? /; s/\$/ : {};/" src/tex.js
           else echo 'export default {}' > src/tex.js; fi
-
       - name: 3 Подготовка кода
         timeout-minutes: 4
         run: |
-          test -f src/perf.js || { echo "НЕТ ФАЙЛА src/perf.js"; exit 1; }
+          test -f src/drones.js || { echo "НЕТ ФАЙЛА src/drones.js"; exit 1; }
+          test -f src/drones2.js || { echo "НЕТ ФАЙЛА src/drones2.js"; exit 1; }
           python3 tools/patch.py
           python3 tools/flats.py
           sed -i 's/setJavaScriptEnabled(true);/setJavaScriptEnabled(true); w.getSettings().setDomStorageEnabled(true);/' app/src/main/java/com/winter/game/MainActivity.java
@@ -48,6 +43,7 @@ jobs:
           if [ -f src/world.js ]; then HAS_WORLD=1; fi
           add world "import {world} from './world.js'; world({T, S, comp, car, grid, trunk, crown, farHills, drive: () => driving});"
           add perf "import {perf} from './perf.js'; perf({T, R, S, C, comp, car, crown, trunk});"
+          add drones "import {drones} from './drones.js'; drones({T, S, C, comp, me, drive: () => driving});"
           sed -i "s/antialias: true/antialias: false, powerPreference: 'high-performance'/" src/game.js
           if [ -f src/real.js ]; then sed -i "s/wait = 4;/wait = window.REFL ? 10 : 1e9;/" src/real.js; fi
           if [ -f src/photo.js ]; then sed -i "s/\[-.84, .84\]/[-.66, .66]/; s/\* 1.44/* .98/g" src/photo.js; fi
@@ -61,6 +57,19 @@ jobs:
                   if a not in s: print('НЕ НАЙДЕНО в', path, '->', a)
                   s = s.replace(a, b)
               open(path, 'w', encoding='utf-8').write(s)
+          edit('src/destroy.js', ('const ray = new T.Raycaster();', 'window.blast = blast;\n  const ray = new T.Raycaster();'))
+          edit('src/drones.js',
+              ("['Разведчик (скоро)'], ['Баба-Яга (скоро)'], ['Дельта-крыло (скоро)'], ['Ланцет (скоро)']];",
+               "...moreDrones({T, S, comp, BaseDrone, lathe, plate, tube, oct, M, roofAt: (x, z) => roofAt(x, z), groundAt: (x, z) => groundAt(x, z)})];"),
+              ('drone.airborne = drone.autoLaunch;', 'drone.airborne = drone.autoLaunch; drone.launch?.();'),
+              ('leftPad(0, -1);', 'leftPad(0, drone.spring ? 0 : -1);'),
+              ("side === 'left' ? lastY : 0", "side === 'left' && !drone?.spring ? lastY : 0"),
+              ('C.quaternion.copy(drone.quat)', 'C.quaternion.copy(drone.view || drone.quat)'),
+              ('if (C.fov !== 100) { C.fov = 100;', 'if (C.fov !== (drone.fov || 100)) { C.fov = drone.fov || 100;'),
+              ('if (!on) setNight(false);', 'if (!on) setNight(false);\n    window.droneButtons?.(on ? drone : null);'),
+              ('drone.battery / 2.4', 'drone.battery / (drone.max || 240) * 100'))
+          s = open('src/drones.js', encoding='utf-8').read()
+          open('src/drones.js', 'w', encoding='utf-8').write("import {moreDrones} from './drones2.js';\n" + s)
           if os.environ['HAS_WORLD'] == '1':
               s = open('src/game.js', encoding='utf-8').read()
               s, n = re.subn(r'const height = \(x, z\) => (.*;)', r'const farHills = (x, z) => \1\nconst height = (x, z, level) => window.H(x, z, farHills(x, z), level);', s)
@@ -77,19 +86,15 @@ jobs:
               edit('src/extra.js', ('path(p); b.stroke(); });', 'path(p); b.stroke(); });\n  window.mapExtra?.(b, path);'))
           EOF
           timeout 120 python3 tools/map.py
-
       - name: 4 Сборка игры
         timeout-minutes: 5
         run: |
           npm i --no-audit --no-fund three@0.160.0 esbuild@0.23.0
           npx --no-install esbuild src/game.js --bundle --minify --outfile=app/src/main/assets/game.js
-          ls -lh app/src/main/assets
-
       - name: 5 Сборка APK
         timeout-minutes: 12
         run: |
           echo 'org.gradle.jvmargs=-Xmx3g' > gradle.properties
           gradle assembleDebug --no-daemon --console=plain
-
       - uses: actions/upload-artifact@v4
         with: {name: game, path: app/build/outputs/apk/debug/*.apk}
