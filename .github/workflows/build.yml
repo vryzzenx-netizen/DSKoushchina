@@ -25,8 +25,6 @@ jobs:
       - name: 3 Подготовка кода
         timeout-minutes: 4
         run: |
-          test -f src/drones.js || { echo "НЕТ ФАЙЛА src/drones.js"; exit 1; }
-          test -f src/drones2.js || { echo "НЕТ ФАЙЛА src/drones2.js"; exit 1; }
           python3 tools/patch.py
           python3 tools/flats.py
           sed -i 's/setJavaScriptEnabled(true);/setJavaScriptEnabled(true); w.getSettings().setDomStorageEnabled(true);/' app/src/main/java/com/winter/game/MainActivity.java
@@ -44,6 +42,7 @@ jobs:
           add world "import {world} from './world.js'; world({T, S, comp, car, grid, trunk, crown, farHills, drive: () => driving});"
           add perf "import {perf} from './perf.js'; perf({T, R, S, C, comp, car, crown, trunk});"
           add drones "import {drones} from './drones.js'; drones({T, S, C, comp, me, drive: () => driving});"
+          add airstrike "import {airstrike} from './airstrike.js'; airstrike({T, S, C, comp, me, drive: () => driving});"
           sed -i "s/antialias: true/antialias: false, powerPreference: 'high-performance'/" src/game.js
           if [ -f src/real.js ]; then sed -i "s/wait = 4;/wait = window.REFL ? 10 : 1e9;/" src/real.js; fi
           if [ -f src/photo.js ]; then sed -i "s/\[-.84, .84\]/[-.66, .66]/; s/\* 1.44/* .98/g" src/photo.js; fi
@@ -58,18 +57,19 @@ jobs:
                   s = s.replace(a, b)
               open(path, 'w', encoding='utf-8').write(s)
           edit('src/destroy.js', ('const ray = new T.Raycaster();', 'window.blast = blast;\n  const ray = new T.Raycaster();'))
-          edit('src/drones.js',
-              ("['Разведчик (скоро)'], ['Баба-Яга (скоро)'], ['Дельта-крыло (скоро)'], ['Ланцет (скоро)']];",
-               "...moreDrones({T, S, comp, BaseDrone, lathe, plate, tube, oct, M, roofAt: (x, z) => roofAt(x, z), groundAt: (x, z) => groundAt(x, z)})];"),
-              ('drone.airborne = drone.autoLaunch;', 'drone.airborne = drone.autoLaunch; drone.launch?.();'),
-              ('leftPad(0, -1);', 'leftPad(0, drone.spring ? 0 : -1);'),
-              ("side === 'left' ? lastY : 0", "side === 'left' && !drone?.spring ? lastY : 0"),
-              ('C.quaternion.copy(drone.quat)', 'C.quaternion.copy(drone.view || drone.quat)'),
-              ('if (C.fov !== 100) { C.fov = 100;', 'if (C.fov !== (drone.fov || 100)) { C.fov = drone.fov || 100;'),
-              ('if (!on) setNight(false);', 'if (!on) setNight(false);\n    window.droneButtons?.(on ? drone : null);'),
-              ('drone.battery / 2.4', 'drone.battery / (drone.max || 240) * 100'))
-          s = open('src/drones.js', encoding='utf-8').read()
-          open('src/drones.js', 'w', encoding='utf-8').write("import {moreDrones} from './drones2.js';\n" + s)
+          if os.path.exists('src/drones2.js'):
+              edit('src/drones.js',
+                  ("['Разведчик (скоро)'], ['Баба-Яга (скоро)'], ['Дельта-крыло (скоро)'], ['Ланцет (скоро)']];",
+                   "...moreDrones({T, S, comp, BaseDrone, lathe, plate, tube, oct, M, roofAt: (x, z) => roofAt(x, z), groundAt: (x, z) => groundAt(x, z)})];"),
+                  ('drone.airborne = drone.autoLaunch;', 'drone.airborne = drone.autoLaunch; drone.launch?.();'),
+                  ('leftPad(0, -1);', 'leftPad(0, drone.spring ? 0 : -1);'),
+                  ("side === 'left' ? lastY : 0", "side === 'left' && !drone?.spring ? lastY : 0"),
+                  ('C.quaternion.copy(drone.quat)', 'C.quaternion.copy(drone.view || drone.quat)'),
+                  ('if (C.fov !== 100) { C.fov = 100;', 'if (C.fov !== (drone.fov || 100)) { C.fov = drone.fov || 100;'),
+                  ('if (!on) setNight(false);', 'if (!on) setNight(false);\n    window.droneButtons?.(on ? drone : null);'),
+                  ('drone.battery / 2.4', 'drone.battery / (drone.max || 240) * 100'))
+              s = open('src/drones.js', encoding='utf-8').read()
+              open('src/drones.js', 'w', encoding='utf-8').write("import {moreDrones} from './drones2.js';\n" + s)
           if os.environ['HAS_WORLD'] == '1':
               s = open('src/game.js', encoding='utf-8').read()
               s, n = re.subn(r'const height = \(x, z\) => (.*;)', r'const farHills = (x, z) => \1\nconst height = (x, z, level) => window.H(x, z, farHills(x, z), level);', s)
