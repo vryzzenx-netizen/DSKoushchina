@@ -1,4 +1,4 @@
-import os, io, re, base64, zipfile, urllib.request
+import os, io, re, json, base64, zipfile, urllib.request
 
 def get(url):
     req = urllib.request.Request(url, headers={'User-Agent': 'winter-game-build'})
@@ -15,10 +15,16 @@ for name, asset in (('metal', 'Metal032'), ('fabric', 'Fabric030')):
         z = zipfile.ZipFile(io.BytesIO(get(f'https://ambientcg.com/get?file={asset}_1K-JPG.zip')))
         tex[name] = {k: 'data:image/jpeg;base64,' + base64.b64encode(z.read(next(n for n in z.namelist() if n.endswith(e)))).decode()
                      for k, e in (('c', '_Color.jpg'), ('n', '_NormalGL.jpg'))}
-        print('OK', name)
     except Exception as e:
         print('FAIL', name, e)
 write('src/wartex.js', 'export default ' + repr(tex))
+
+icons = {}
+for n in ('car sun-moon tablet radio settings truck swords log-in log-out chevrons-up feather arrow-up arrow-down '
+          'crosshair hammer target rocket bomb eye moon x flame siren shield map-pin locate-fixed arrow-down-to-line thermometer').split():
+    try: icons[n] = get(f'https://unpkg.com/lucide-static@0.460.0/icons/{n}.svg').decode()
+    except Exception as e: print('FAIL icon', n, e)
+write('src/icons.js', 'export default ' + json.dumps(icons))
 
 if os.path.exists('src/war.js') and os.path.exists('src/warfx.js'):
     s = read('src/war.js')
@@ -38,8 +44,8 @@ if os.path.exists('src/war.js') and os.path.exists('src/warfx.js'):
     write('src/war.js', "import {warfx} from './warfx.js';\n" + s)
 
 g = read('src/game.js')
-if os.path.exists('src/vehicles.js'):
-    g += "\nimport {vehicles} from './vehicles.js'; vehicles({T, S, C, comp, me, drive: () => driving});\n"
-if os.path.exists('src/war.js'):
-    g += "\nimport {war} from './war.js'; war({T, S, C, comp});\n"
+for name, args in (('vehicles', '{T, S, C, comp, me, drive: () => driving}'), ('war', '{T, S, C, comp}'),
+                   ('city', '{T, S, C, comp}'), ('hud', '')):
+    if os.path.exists(f'src/{name}.js'):
+        g += f"\nimport {{{name}}} from './{name}.js'; {name}({args});\n"
 write('src/game.js', g)
