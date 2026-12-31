@@ -1,4 +1,4 @@
-import os, io, re, json, base64, zipfile, urllib.request
+import os, re, json, base64, urllib.request
 
 def get(url):
     req = urllib.request.Request(url, headers={'User-Agent': 'winter-game-build'})
@@ -13,15 +13,9 @@ def edit(path, old, new):
 
 url = os.environ.get('CAR_URL', '')
 write('src/carmodel.js', 'export default "' + (base64.b64encode(get(url)).decode() if url else '') + '"')
-tex = {}
-for name, asset in (('metal', 'Metal032'), ('fabric', 'Fabric030')):
-    try:
-        z = zipfile.ZipFile(io.BytesIO(get(f'https://ambientcg.com/get?file={asset}_1K-JPG.zip')))
-        tex[name] = {k: 'data:image/jpeg;base64,' + base64.b64encode(z.read(next(n for n in z.namelist() if n.endswith(e)))).decode()
-                     for k, e in (('c', '_Color.jpg'), ('n', '_NormalGL.jpg'))}
-    except Exception as e:
-        print('FAIL', name, e)
-write('src/wartex.js', 'export default ' + repr(tex))
+# фототекстуры отключены
+write('src/tex.js', 'export default {}')
+write('src/wartex.js', 'export default {}')
 icons = {}
 for n in ('car sun-moon tablet radio settings truck swords log-in log-out chevrons-up feather arrow-up arrow-down '
           'crosshair hammer target rocket bomb eye moon x flame siren shield map-pin locate-fixed arrow-down-to-line thermometer').split():
@@ -44,7 +38,7 @@ if os.path.exists('src/war.js') and os.path.exists('src/warfx.js'):
     edit(w, 'u.g.traverse(o => { if (o.isMesh) o.material = dark; });', 'fx.undress(u); u.g.traverse(o => { if (o.isMesh) o.material = dark; });')
     edit(w, 'function sim(dt) {', 'function sim(dt) { fx.tick(units, C);')
 
-# двери на фасадах
+# двери и проход через пробоины
 edit('src/city.js', 'const entrance = f === 0 && h >= 9 && len > 14 && i % 5 === 2;',
      'const entrance = f === 0 && window.isDoor?.(p, j, h, i);')
 door = '''window.isDoor = (p, j, h, i) => {
@@ -59,8 +53,6 @@ if os.path.exists('src/podezd.js'):
     s, n = re.subn(r'function nearest\(\) \{.*?(?=  button\.onclick)', lambda m: door, read('src/podezd.js'), flags=re.S)
     if not n: print('НЕ НАЙДЕНО: nearest')
     write('src/podezd.js', s)
-
-# вход и выход через пробоины на любом этаже, без кнопок
 edit('src/podezd.js', "button.style.display = door ? 'block' : 'none';", "button.style.display = 'none';")
 edit('src/podezd.js', 'level += (ground - level) * .35;', 'me.floor = ground;')
 edit('src/podezd.js', 'const damaged = new Set();', '''const damaged = new Set();
@@ -72,17 +64,29 @@ edit('src/game.js', 'if (p.alt > (a.h || 15)) continue;', 'if (p.alt >= (a.h || 
 edit('src/game.js', 'if (d < r && d > 0) {',
      'if (d < r && d > 0 && !(p === me && window.holed?.(a[0] + x * t, a[1] + z * t, p.alt || 0))) {')
 
-# два оружия в руках и два персонажа: убираем старые после запуска всех модулей
+# оружие
 edit('src/guns.js', 'if (oldRig) C.remove(oldRig);', '''setTimeout(() => {
     for (const o of [...C.children]) if (o.isGroup && o.children.filter(c => c.isGroup).length === 4) C.remove(o);
     for (const o of man?.children || []) if (o !== hero) o.visible = false;
   });''')
 edit('src/guns.js', 'aiming = 1.2;', 'aiming = 1.2;\n    C.getWorldDirection(dir); window.onShot?.(gun.name, gun.mag, C.position, dir);')
 
+# онлайн: техника и дроны
+edit('src/vehicles.js', 'const made = {}, cam = V(), look = V();', '''const made = {}, cam = V(), look = V();
+  window.myVehicles = () => Object.values(made);
+  window.makeVehicle = n => n === 'Танк' ? new Tank() : new Katyusha();''')
+edit('src/drones.js', '// Дома для столкновений', 'window.droneTypes = () => list;\n  // Дома для столкновений')
+edit('src/drones.js', 'night = false, deadTime = 0, timer = 0;', '''night = false, deadTime = 0, timer = 0;
+  window.myDrone = () => drone && state !== 'hand' && !drone.dead ? drone : null;''')
+edit('src/net.js', "send({t: 's', x:", "send({t: 's', e: window.netExtra?.(), x:")
+edit('src/net.js', 'p.seen = performance.now();', 'p.seen = performance.now();\n      window.netPeer?.(p, d.e);')
+edit('src/net.js', 'S.remove(p.g);', 'S.remove(p.g);\n    window.netGone?.(p);')
+edit('src/net.js', 'd: drive() ? 1 : 0,', "d: drive() || document.body.classList.contains('veh') ? 1 : 0,")
+
 g = read('src/game.js')
 for name, args in (('vehicles', '{T, S, C, comp, me, drive: () => driving}'), ('war', '{T, S, C, comp}'),
                    ('city', '{T, S, C, comp}'), ('guns', '{T, S, C, comp, drive: () => driving}'),
-                   ('net', '{T, S, C, comp, me, car, drive: () => driving}'), ('hud', '')):
+                   ('net', '{T, S, C, comp, me, car, drive: () => driving}'), ('netsync', '{T, S, comp}'), ('hud', '')):
     if os.path.exists(f'src/{name}.js'):
         g += f"\nimport {{{name}}} from './{name}.js'; {name}({args});\n"
 write('src/game.js', g)
