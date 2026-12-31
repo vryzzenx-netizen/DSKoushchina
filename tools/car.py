@@ -10,6 +10,11 @@ def edit(path, old, new):
     s = read(path)
     if old not in s: print('НЕ НАЙДЕНО в', path, ':', old)
     write(path, s.replace(old, new, 1))
+def cut(path, pattern, new):
+    if not os.path.exists(path): return
+    s, n = re.subn(pattern, lambda m: new, read(path), count=1, flags=re.S)
+    if not n: print('НЕ НАЙДЕНО в', path, ':', pattern)
+    write(path, s)
 
 url = os.environ.get('CAR_URL', '')
 write('src/carmodel.js', 'export default "' + (base64.b64encode(get(url)).decode() if url else '') + '"')
@@ -48,17 +53,13 @@ door = '''window.isDoor = (p, j, h, i) => {
   };
   function nearest() { return null; }
 '''
-if os.path.exists('src/podezd.js'):
-    s, n = re.subn(r'function nearest\(\) \{.*?(?=  button\.onclick)', lambda m: door, read('src/podezd.js'), flags=re.S)
-    if not n: print('НЕ НАЙДЕНО: nearest')
-    write('src/podezd.js', s)
 p = 'src/podezd.js'
+cut(p, r'function nearest\(\) \{.*?(?=  button\.onclick)', door)
 edit(p, "button.style.display = door ? 'block' : 'none';", "button.style.display = 'none';")
 edit(p, 'level += (ground - level) * .35;', 'me.floor = ground;')
 edit(p, 'const damaged = new Set();', '''const damaged = new Set();
   window.holed = (x, z, feet) => [.5, 1.3].every(h => [...damaged].some(o =>
     o.hits.some(q => Math.hypot(q.x - x, q.y - feet - h, q.z - z) < q.r + .15)));''')
-# интерьеры школ, поликлиники и магазинов
 edit(p, 'const houses = MAP.b.map(([h, p]) => {', 'const houses = MAP.b.map(([h, p, , type]) => {')
 edit(p, 'hits: [], built: null};', 'hits: [], built: null, type};')
 edit(p, 'const cell = o.w * o.d > 1500 ? 4 : 2, doorZ = Math.min(3.6, hd - .8);',
@@ -71,7 +72,62 @@ edit('src/game.js', 'if (p.alt > (a.h || 15)) continue;', 'if (p.alt >= (a.h || 
 edit('src/game.js', 'if (d < r && d > 0) {',
      'if (d < r && d > 0 && !(p === me && window.holed?.(a[0] + x * t, a[1] + z * t, p.alt || 0))) {')
 
-# карта: без цветных выделений, со значками
+# одна школа и перенос магазина
+moves = r'''{
+  const mid = b => [b[1].reduce((s, q) => s + q[0], 0) / b[1].length, b[1].reduce((s, q) => s + q[1], 0) / b[1].length];
+  const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const size = b => Math.abs(b[1].reduce((s, q, i) => { const n = b[1][(i + 1) % b[1].length]; return s + q[0] * n[1] - n[0] * q[1]; }, 0));
+  const drop = b => { b[3] = undefined; places.delete(b); };
+  const schools = [...places.keys()].filter(b => b[3] === 'school' && mid(b)[0] > W([1000, 0])[0]);
+  schools.sort((a, b) => mid(a)[0] - mid(b)[0]);
+  for (const b of schools.slice(1)) if (gap(mid(b), mid(schools[0])) > 60) drop(b);
+  const old = [...places.keys()].find(b => b[3] === 'shop' && gap(mid(b), W([1014, 354])) < 70);
+  if (old) {
+    const c = mid(old), t = [c[0] - 19, c[1] - 45];
+    const next = MAP.b.filter(b => !b[3] && b !== old && gap(mid(b), t) < 60 && polyDist(t[0], t[1], b[1]) < 14).sort((a, b) => size(b) - size(a))[0];
+    if (next) { drop(old); next[3] = 'shop'; places.set(next, 'shop'); }
+  }
+}
+
+// ---------- Отдельные интерьеры ----------'''
+edit('src/places.js', '// ---------- Отдельные интерьеры ----------', moves)
+
+# по одному переходу с двумя столбами по краям дороги
+cross = r'''function crossing(point, lights) {
+    const list = near(point[0], point[1], 30).filter(s => s.w >= 4).sort((a, b) => segDist(...point, a.a, a.b) - segDist(...point, b.a, b.b));
+    if (!list.length) return;
+    const dirOf = s => { const l = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) || 1; return [(s.b[0] - s.a[0]) / l, (s.b[1] - s.a[1]) / l, l]; };
+    const closest = (s, p) => {
+      const [dx, dz, l] = dirOf(s), t = Math.max(0, Math.min(l, (p[0] - s.a[0]) * dx + (p[1] - s.a[1]) * dz));
+      return [s.a[0] + dx * t, s.a[1] + dz * t];
+    };
+    const main = list[0], [tx, tz] = dirOf(main), c = closest(main, point);
+    let lo = -main.w / 2, hi = main.w / 2;
+    for (const s of list) { // вторая проезжая часть той же дороги
+      const [dx, dz] = dirOf(s), q = closest(s, c);
+      if (Math.abs(dx * tx + dz * tz) < .9 || Math.hypot(q[0] - c[0], q[1] - c[1]) > 22) continue;
+      const off = -(q[0] - c[0]) * tz + (q[1] - c[1]) * tx;
+      lo = Math.min(lo, off - s.w / 2);
+      hi = Math.max(hi, off + s.w / 2);
+    }
+    const angle = Math.atan2(tx, tz), y = ground(c[0], c[1]);
+    for (let off = lo + .6; off < hi; off += 1.1) mesh(stripeGeo, stripe, c[0] - tz * off, y + .125, c[1] + tx * off, angle).scale.set(.55, 1, 4);
+    for (const off of [lo - .8, hi + .8]) {
+      const x = c[0] - tz * off, z = c[1] + tx * off;
+      mesh(new T.CylinderGeometry(.07, .09, 3.4, 8), pole, x, y + 1.7, z);
+      if (lights) {
+        mesh(new T.BoxGeometry(.4, 1.05, .3), pole, x, y + 3.7, z, angle);
+        for (let k = 0; k < 3; k++) for (const front of [-.17, .17])
+          mesh(new T.SphereGeometry(.11, 10, 8), lamps[k], x + tx * front, y + 4.02 - k * .32, z + tz * front);
+      } else mesh(new T.PlaneGeometry(.8, .8), pedestrian, x, y + 2.9, z, angle);
+    }
+  }
+  const single = pts => pts.filter((p, i) => !pts.slice(0, i).some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 110));
+  single(LIGHTS).forEach(p => crossing(p, true));
+  single(ZEBRAS).forEach(p => crossing(p, false));'''
+cut('src/places.js', r'function crossing\(point, lights\) \{.*?ZEBRAS\.forEach\(p => crossing\(p, false\)\);', cross)
+
+# карта
 edit('src/world.js', "HILLS.forEach(h => line(h.p, h.r * 1.6, '#e8cf4a99'));",
      "HILLS.forEach(h => [[1.6, '#d5dce4'], [1.1, '#c9d2dc'], [.6, '#bcc7d3']].forEach(([k, c]) => line(h.p, h.r * k, c)));")
 edit('src/world.js', "line(BR, HALF * 2, '#d22');", "line(BR, 12, '#555');")
@@ -79,11 +135,14 @@ edit('app/src/main/assets/index.html', "b.strokeStyle = '#555'; MAP.r.forEach(([
      "b.strokeStyle = '#555'; MAP.r.forEach(([w, p]) => { b.lineWidth = w; path(p); b.stroke(); });\n  window.mapIcons?.(b);")
 
 # оружие
-edit('src/guns.js', 'if (oldRig) C.remove(oldRig);', '''setTimeout(() => {
+g_ = 'src/guns.js'
+edit(g_, 'if (oldRig) C.remove(oldRig);', '''setTimeout(() => {
     for (const o of [...C.children]) if (o.isGroup && o.children.filter(c => c.isGroup).length === 4) C.remove(o);
-    for (const o of man?.children || []) if (o !== hero) o.visible = false;
   });''')
-edit('src/guns.js', 'aiming = 1.2;', 'aiming = 1.2;\n    C.getWorldDirection(dir); window.onShot?.(gun.name, gun.mag, C.position, dir);')
+edit(g_, 'aiming = 1.2;', 'aiming = 1.2;\n    C.getWorldDirection(dir); window.onShot?.(gun.name, gun.mag, C.position, dir);')
+edit(g_, 'arsenal.onclick = ', '''window.gunState = () => ({name: gun.name, aiming, kick, two: hands[1].visible});
+  window.gunModel = n => { const found = list.find(o => o.name === n); if (!found) return null; const c = found.m.clone(); c.visible = true; return c; };
+  arsenal.onclick = ''')
 
 # онлайн: техника и дроны
 edit('src/vehicles.js', 'const made = {}, cam = V(), look = V();', '''const made = {}, cam = V(), look = V();
@@ -100,7 +159,8 @@ edit('src/net.js', 'd: drive() ? 1 : 0,', "d: drive() || document.body.classList
 g = read('src/game.js')
 for name, args in (('vehicles', '{T, S, C, comp, me, drive: () => driving}'), ('war', '{T, S, C, comp}'),
                    ('city', '{T, S, C, comp}'), ('guns', '{T, S, C, comp, drive: () => driving}'),
-                   ('net', '{T, S, C, comp, me, car, drive: () => driving}'), ('netsync', '{T, S, comp}'), ('hud', '')):
+                   ('net', '{T, S, C, comp, me, car, drive: () => driving}'), ('netsync', '{T, S, comp}'),
+                   ('hero', '{T, S, C, comp, me, drive: () => driving}'), ('hud', '')):
     if os.path.exists(f'src/{name}.js'):
         g += f"\nimport {{{name}}} from './{name}.js'; {name}({args});\n"
 if os.path.exists('src/places.js'):
