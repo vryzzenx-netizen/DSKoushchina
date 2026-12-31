@@ -5,6 +5,11 @@ def get(url):
     return urllib.request.urlopen(req, timeout=60).read()
 def read(p): return open(p, encoding='utf-8').read()
 def write(p, s): open(p, 'w', encoding='utf-8').write(s)
+def edit(path, old, new):
+    if not os.path.exists(path): return
+    s = read(path)
+    if old not in s: print('НЕ НАЙДЕНО в', path, ':', old)
+    write(path, s.replace(old, new, 1))
 
 url = os.environ.get('CAR_URL', '')
 write('src/carmodel.js', 'export default "' + (base64.b64encode(get(url)).decode() if url else '') + '"')
@@ -26,26 +31,63 @@ for n in ('car sun-moon tablet radio settings truck swords log-in log-out chevro
     except Exception as e: print('FAIL icon', n, e)
 write('src/icons.js', 'export default ' + json.dumps(icons))
 
+# режим "Война"
 if os.path.exists('src/war.js') and os.path.exists('src/warfx.js'):
-    s = read('src/war.js')
-    def sub(old, new):
-        global s
-        if old not in s: print('НЕ НАЙДЕНО в war.js:', old)
-        s = s.replace(old, new, 1)
-    sub('const BUDGET = 10000, units = [];', 'const BUDGET = 10000, units = [], fx = warfx({T});')
+    w = 'src/war.js'
+    edit(w, 'const BUDGET = 10000, units = [];', 'const BUDGET = 10000, units = [], fx = warfx({T});')
+    s = read(w)
     s = re.sub(r'const house = \(x, z\) => .*', 'const house = (x, z) => fx.house(x, z);', s)
     s = re.sub(r'const blocked = \(x, z\) => .*', 'const blocked = (x, z) => fx.blocked(x, z);', s)
-    sub('model(u);\n', 'model(u); fx.dress(u);\n')
-    sub('if (!flying && blocked(u.pos.x - Math.sin(a) * (step + 2.5), u.pos.z - Math.cos(a) * (step + 2.5))) continue;',
-        'if (!flying && !blocked(u.pos.x, u.pos.z) && blocked(u.pos.x - Math.sin(a) * (step + .6), u.pos.z - Math.cos(a) * (step + .6))) continue;')
-    sub('else move(u, x, z, dt);', 'else { const w = fx.way(u); move(u, w.x - u.pos.x, w.z - u.pos.z, dt); }')
-    sub('u.g.traverse(o => { if (o.isMesh) o.material = dark; });', 'fx.undress(u); u.g.traverse(o => { if (o.isMesh) o.material = dark; });')
-    sub('function sim(dt) {', 'function sim(dt) { fx.tick(units, C);')
-    write('src/war.js', "import {warfx} from './warfx.js';\n" + s)
+    write(w, "import {warfx} from './warfx.js';\n" + s)
+    edit(w, 'model(u);\n', 'model(u); fx.dress(u);\n')
+    edit(w, 'if (!flying && blocked(u.pos.x - Math.sin(a) * (step + 2.5), u.pos.z - Math.cos(a) * (step + 2.5))) continue;',
+         'if (!flying && !blocked(u.pos.x, u.pos.z) && blocked(u.pos.x - Math.sin(a) * (step + .6), u.pos.z - Math.cos(a) * (step + .6))) continue;')
+    edit(w, 'else move(u, x, z, dt);', 'else { const w = fx.way(u); move(u, w.x - u.pos.x, w.z - u.pos.z, dt); }')
+    edit(w, 'u.g.traverse(o => { if (o.isMesh) o.material = dark; });', 'fx.undress(u); u.g.traverse(o => { if (o.isMesh) o.material = dark; });')
+    edit(w, 'function sim(dt) {', 'function sim(dt) { fx.tick(units, C);')
+
+# двери: кнопка "Войти" только возле них
+edit('src/city.js', 'const entrance = f === 0 && h >= 9 && len > 14 && i % 5 === 2;',
+     'const entrance = f === 0 && window.isDoor?.(p, j, h, i);')
+door = '''window.isDoor = (p, j, h, i) => {
+    const len = k => Math.hypot(p[(k + 1) % p.length][0] - p[k][0], p[(k + 1) % p.length][1] - p[k][1]);
+    const l = len(j);
+    if (h >= 9 && p.some((q, k) => len(k) > 14)) return l > 14 && i % 5 === 2;
+    return i === Math.max(1, Math.round(l / 3.2)) >> 1 && p.every((q, k) => len(k) <= l);
+  };
+  function nearest() {
+    return houses.find((o, k) => {
+      if (!toLocal(o, me, 3)) return false;
+      const [h, p] = MAP.b[k];
+      return p.some((a, j) => {
+        const b = p[(j + 1) % p.length], u = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3.2));
+        for (let i = 0; i < u; i++)
+          if (window.isDoor(p, j, h, i) && Math.hypot(me.x - a[0] - (b[0] - a[0]) * (i + .5) / u, me.z - a[1] - (b[1] - a[1]) * (i + .5) / u) < 2) return true;
+        return false;
+      });
+    });
+  }
+'''
+if os.path.exists('src/podezd.js'):
+    s = read('src/podezd.js')
+    s, n = re.subn(r'function nearest\(\) \{.*?(?=  button\.onclick)', lambda m: door, s, flags=re.S)
+    if not n: print('НЕ НАЙДЕНО: nearest')
+    write('src/podezd.js', s)
+
+# настоящее падение вместо плавного опускания
+edit('src/podezd.js', 'level += (ground - level) * .35;',
+     '''const now = performance.now(), dt = Math.min((now - (me.t || now)) / 1000, .05);
+      me.t = now;
+      if (ground < level - .7) { me.fall = (me.fall || 0) + 16 * dt; level = Math.max(ground, level - me.fall * dt); }
+      else { me.fall = 0; level += (ground - level) * .35; }
+      me.lv = level;''')
+# невидимый барьер: с крыши и с верхних этажей (прыжком) можно спрыгнуть
+edit('src/game.js', 'if (p.alt > (a.h || 15)) continue;',
+     'if (p.alt >= (a.h || 15) - .6 || (p.lv > 2 && p.alt > .2)) continue;')
 
 g = read('src/game.js')
 for name, args in (('vehicles', '{T, S, C, comp, me, drive: () => driving}'), ('war', '{T, S, C, comp}'),
-                   ('city', '{T, S, C, comp}'), ('hud', '')):
+                   ('city', '{T, S, C, comp}'), ('guns', '{T, S, C, comp, drive: () => driving}'), ('hud', '')):
     if os.path.exists(f'src/{name}.js'):
         g += f"\nimport {{{name}}} from './{name}.js'; {name}({args});\n"
 write('src/game.js', g)
