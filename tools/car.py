@@ -13,7 +13,6 @@ def edit(path, old, new):
 
 url = os.environ.get('CAR_URL', '')
 write('src/carmodel.js', 'export default "' + (base64.b64encode(get(url)).decode() if url else '') + '"')
-
 tex = {}
 for name, asset in (('metal', 'Metal032'), ('fabric', 'Fabric030')):
     try:
@@ -23,7 +22,6 @@ for name, asset in (('metal', 'Metal032'), ('fabric', 'Fabric030')):
     except Exception as e:
         print('FAIL', name, e)
 write('src/wartex.js', 'export default ' + repr(tex))
-
 icons = {}
 for n in ('car sun-moon tablet radio settings truck swords log-in log-out chevrons-up feather arrow-up arrow-down '
           'crosshair hammer target rocket bomb eye moon x flame siren shield map-pin locate-fixed arrow-down-to-line thermometer').split():
@@ -31,7 +29,6 @@ for n in ('car sun-moon tablet radio settings truck swords log-in log-out chevro
     except Exception as e: print('FAIL icon', n, e)
 write('src/icons.js', 'export default ' + json.dumps(icons))
 
-# режим "Война"
 if os.path.exists('src/war.js') and os.path.exists('src/warfx.js'):
     w = 'src/war.js'
     edit(w, 'const BUDGET = 10000, units = [];', 'const BUDGET = 10000, units = [], fx = warfx({T});')
@@ -46,7 +43,6 @@ if os.path.exists('src/war.js') and os.path.exists('src/warfx.js'):
     edit(w, 'u.g.traverse(o => { if (o.isMesh) o.material = dark; });', 'fx.undress(u); u.g.traverse(o => { if (o.isMesh) o.material = dark; });')
     edit(w, 'function sim(dt) {', 'function sim(dt) { fx.tick(units, C);')
 
-# двери: кнопка "Войти" только возле них
 edit('src/city.js', 'const entrance = f === 0 && h >= 9 && len > 14 && i % 5 === 2;',
      'const entrance = f === 0 && window.isDoor?.(p, j, h, i);')
 door = '''window.isDoor = (p, j, h, i) => {
@@ -69,25 +65,23 @@ door = '''window.isDoor = (p, j, h, i) => {
   }
 '''
 if os.path.exists('src/podezd.js'):
-    s = read('src/podezd.js')
-    s, n = re.subn(r'function nearest\(\) \{.*?(?=  button\.onclick)', lambda m: door, s, flags=re.S)
+    s, n = re.subn(r'function nearest\(\) \{.*?(?=  button\.onclick)', lambda m: door, read('src/podezd.js'), flags=re.S)
     if not n: print('НЕ НАЙДЕНО: nearest')
     write('src/podezd.js', s)
-
-# настоящее падение вместо плавного опускания
 edit('src/podezd.js', 'level += (ground - level) * .35;',
      '''const now = performance.now(), dt = Math.min((now - (me.t || now)) / 1000, .05);
       me.t = now;
       if (ground < level - .7) { me.fall = (me.fall || 0) + 16 * dt; level = Math.max(ground, level - me.fall * dt); }
       else { me.fall = 0; level += (ground - level) * .35; }
       me.lv = level;''')
-# невидимый барьер: с крыши и с верхних этажей (прыжком) можно спрыгнуть
 edit('src/game.js', 'if (p.alt > (a.h || 15)) continue;',
      'if (p.alt >= (a.h || 15) - .6 || (p.lv > 2 && p.alt > .2)) continue;')
+edit('src/guns.js', 'aiming = 1.2;', 'aiming = 1.2;\n    C.getWorldDirection(dir); window.onShot?.(gun.name, gun.mag, C.position, dir);')
 
 g = read('src/game.js')
 for name, args in (('vehicles', '{T, S, C, comp, me, drive: () => driving}'), ('war', '{T, S, C, comp}'),
-                   ('city', '{T, S, C, comp}'), ('guns', '{T, S, C, comp, drive: () => driving}'), ('hud', '')):
+                   ('city', '{T, S, C, comp}'), ('guns', '{T, S, C, comp, drive: () => driving}'),
+                   ('net', '{T, S, C, comp, me, car, drive: () => driving}'), ('hud', '')):
     if os.path.exists(f'src/{name}.js'):
         g += f"\nimport {{{name}}} from './{name}.js'; {name}({args});\n"
 write('src/game.js', g)
