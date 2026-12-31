@@ -166,3 +166,7 @@ for name, args in (('vehicles', '{T, S, C, comp, me, drive: () => driving}'), ('
 if os.path.exists('src/places.js'):
     g += "\nimport {setup as places} from './places.js'; places({T, S, C, comp, grid});\n"
 write('src/game.js', g)
+if os.path.exists('src/gfx.js'):
+    for color in ('0x9bbbdd', '0xe08860', '0xff8840'):
+        edit('src/game.js', f'new T.Color({color})', f'(window.c{color} ||= new T.Color({color}))')
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport {gfx} from './gfx.js'; gfx({T, S, comp});\n")
