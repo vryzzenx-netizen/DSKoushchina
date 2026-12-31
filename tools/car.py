@@ -13,7 +13,6 @@ def edit(path, old, new):
 
 url = os.environ.get('CAR_URL', '')
 write('src/carmodel.js', 'export default "' + (base64.b64encode(get(url)).decode() if url else '') + '"')
-# фототекстуры отключены
 write('src/tex.js', 'export default {}')
 write('src/wartex.js', 'export default {}')
 icons = {}
@@ -53,16 +52,31 @@ if os.path.exists('src/podezd.js'):
     s, n = re.subn(r'function nearest\(\) \{.*?(?=  button\.onclick)', lambda m: door, read('src/podezd.js'), flags=re.S)
     if not n: print('НЕ НАЙДЕНО: nearest')
     write('src/podezd.js', s)
-edit('src/podezd.js', "button.style.display = door ? 'block' : 'none';", "button.style.display = 'none';")
-edit('src/podezd.js', 'level += (ground - level) * .35;', 'me.floor = ground;')
-edit('src/podezd.js', 'const damaged = new Set();', '''const damaged = new Set();
+p = 'src/podezd.js'
+edit(p, "button.style.display = door ? 'block' : 'none';", "button.style.display = 'none';")
+edit(p, 'level += (ground - level) * .35;', 'me.floor = ground;')
+edit(p, 'const damaged = new Set();', '''const damaged = new Set();
   window.holed = (x, z, feet) => [.5, 1.3].every(h => [...damaged].some(o =>
     o.hits.some(q => Math.hypot(q.x - x, q.y - feet - h, q.z - z) < q.r + .15)));''')
+# интерьеры школ, поликлиники и магазинов
+edit(p, 'const houses = MAP.b.map(([h, p]) => {', 'const houses = MAP.b.map(([h, p, , type]) => {')
+edit(p, 'hits: [], built: null};', 'hits: [], built: null, type};')
+edit(p, 'const cell = o.w * o.d > 1500 ? 4 : 2, doorZ = Math.min(3.6, hd - .8);',
+     'const cell = o.w * o.d > 1500 ? 4 : 2, doorZ = Math.min(3.6, hd - .8);\n    if (o.type && window.placePlan) { window.placePlan(o, box, M, {floors, fh, hd}); return parts; }')
+edit(p, 'const next = [...damaged].filter(o => o !== entered && far(o) < 100).sort((a, b) => far(a) - far(b)).slice(0, 4);',
+     'const next = [...new Set([...damaged, ...houses.filter(o => o.type)])].filter(o => o !== entered && far(o) < (o.type ? 45 : 100)).sort((a, b) => far(a) - far(b)).slice(0, 4);')
 edit('src/fly.js', 'let floor = 0;', 'let floor = me.floor || 0;')
 edit('src/fly.js', '} else vy = 0;', '} else { vy = 0; alt = floor; }')
 edit('src/game.js', 'if (p.alt > (a.h || 15)) continue;', 'if (p.alt >= (a.h || 15) - .6) continue;')
 edit('src/game.js', 'if (d < r && d > 0) {',
      'if (d < r && d > 0 && !(p === me && window.holed?.(a[0] + x * t, a[1] + z * t, p.alt || 0))) {')
+
+# карта: без цветных выделений, со значками
+edit('src/world.js', "HILLS.forEach(h => line(h.p, h.r * 1.6, '#e8cf4a99'));",
+     "HILLS.forEach(h => [[1.6, '#d5dce4'], [1.1, '#c9d2dc'], [.6, '#bcc7d3']].forEach(([k, c]) => line(h.p, h.r * k, c)));")
+edit('src/world.js', "line(BR, HALF * 2, '#d22');", "line(BR, 12, '#555');")
+edit('app/src/main/assets/index.html', "b.strokeStyle = '#555'; MAP.r.forEach(([w, p]) => { b.lineWidth = w; path(p); b.stroke(); });",
+     "b.strokeStyle = '#555'; MAP.r.forEach(([w, p]) => { b.lineWidth = w; path(p); b.stroke(); });\n  window.mapIcons?.(b);")
 
 # оружие
 edit('src/guns.js', 'if (oldRig) C.remove(oldRig);', '''setTimeout(() => {
@@ -89,4 +103,6 @@ for name, args in (('vehicles', '{T, S, C, comp, me, drive: () => driving}'), ('
                    ('net', '{T, S, C, comp, me, car, drive: () => driving}'), ('netsync', '{T, S, comp}'), ('hud', '')):
     if os.path.exists(f'src/{name}.js'):
         g += f"\nimport {{{name}}} from './{name}.js'; {name}({args});\n"
+if os.path.exists('src/places.js'):
+    g += "\nimport {setup as places} from './places.js'; places({T, S, C, comp, grid});\n"
 write('src/game.js', g)
