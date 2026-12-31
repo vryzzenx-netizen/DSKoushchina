@@ -29,6 +29,7 @@ for n in ('car sun-moon tablet radio settings truck swords log-in log-out chevro
     except Exception as e: print('FAIL icon', n, e)
 write('src/icons.js', 'export default ' + json.dumps(icons))
 
+# режим "Война"
 if os.path.exists('src/war.js') and os.path.exists('src/warfx.js'):
     w = 'src/war.js'
     edit(w, 'const BUDGET = 10000, units = [];', 'const BUDGET = 10000, units = [], fx = warfx({T});')
@@ -43,6 +44,7 @@ if os.path.exists('src/war.js') and os.path.exists('src/warfx.js'):
     edit(w, 'u.g.traverse(o => { if (o.isMesh) o.material = dark; });', 'fx.undress(u); u.g.traverse(o => { if (o.isMesh) o.material = dark; });')
     edit(w, 'function sim(dt) {', 'function sim(dt) { fx.tick(units, C);')
 
+# двери на фасадах
 edit('src/city.js', 'const entrance = f === 0 && h >= 9 && len > 14 && i % 5 === 2;',
      'const entrance = f === 0 && window.isDoor?.(p, j, h, i);')
 door = '''window.isDoor = (p, j, h, i) => {
@@ -51,31 +53,30 @@ door = '''window.isDoor = (p, j, h, i) => {
     if (h >= 9 && p.some((q, k) => len(k) > 14)) return l > 14 && i % 5 === 2;
     return i === Math.max(1, Math.round(l / 3.2)) >> 1 && p.every((q, k) => len(k) <= l);
   };
-  function nearest() {
-    return houses.find((o, k) => {
-      if (!toLocal(o, me, 3)) return false;
-      const [h, p] = MAP.b[k];
-      return p.some((a, j) => {
-        const b = p[(j + 1) % p.length], u = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3.2));
-        for (let i = 0; i < u; i++)
-          if (window.isDoor(p, j, h, i) && Math.hypot(me.x - a[0] - (b[0] - a[0]) * (i + .5) / u, me.z - a[1] - (b[1] - a[1]) * (i + .5) / u) < 2) return true;
-        return false;
-      });
-    });
-  }
+  function nearest() { return null; }
 '''
 if os.path.exists('src/podezd.js'):
     s, n = re.subn(r'function nearest\(\) \{.*?(?=  button\.onclick)', lambda m: door, read('src/podezd.js'), flags=re.S)
     if not n: print('НЕ НАЙДЕНО: nearest')
     write('src/podezd.js', s)
-edit('src/podezd.js', 'level += (ground - level) * .35;',
-     '''const now = performance.now(), dt = Math.min((now - (me.t || now)) / 1000, .05);
-      me.t = now;
-      if (ground < level - .7) { me.fall = (me.fall || 0) + 16 * dt; level = Math.max(ground, level - me.fall * dt); }
-      else { me.fall = 0; level += (ground - level) * .35; }
-      me.lv = level;''')
-edit('src/game.js', 'if (p.alt > (a.h || 15)) continue;',
-     'if (p.alt >= (a.h || 15) - .6 || (p.lv > 2 && p.alt > .2)) continue;')
+
+# вход и выход через пробоины на любом этаже, без кнопок
+edit('src/podezd.js', "button.style.display = door ? 'block' : 'none';", "button.style.display = 'none';")
+edit('src/podezd.js', 'level += (ground - level) * .35;', 'me.floor = ground;')
+edit('src/podezd.js', 'const damaged = new Set();', '''const damaged = new Set();
+  window.holed = (x, z, feet) => [.5, 1.3].every(h => [...damaged].some(o =>
+    o.hits.some(q => Math.hypot(q.x - x, q.y - feet - h, q.z - z) < q.r + .15)));''')
+edit('src/fly.js', 'let floor = 0;', 'let floor = me.floor || 0;')
+edit('src/fly.js', '} else vy = 0;', '} else { vy = 0; alt = floor; }')
+edit('src/game.js', 'if (p.alt > (a.h || 15)) continue;', 'if (p.alt >= (a.h || 15) - .6) continue;')
+edit('src/game.js', 'if (d < r && d > 0) {',
+     'if (d < r && d > 0 && !(p === me && window.holed?.(a[0] + x * t, a[1] + z * t, p.alt || 0))) {')
+
+# два оружия в руках и два персонажа: убираем старые после запуска всех модулей
+edit('src/guns.js', 'if (oldRig) C.remove(oldRig);', '''setTimeout(() => {
+    for (const o of [...C.children]) if (o.isGroup && o.children.filter(c => c.isGroup).length === 4) C.remove(o);
+    for (const o of man?.children || []) if (o !== hero) o.visible = false;
+  });''')
 edit('src/guns.js', 'aiming = 1.2;', 'aiming = 1.2;\n    C.getWorldDirection(dir); window.onShot?.(gun.name, gun.mag, C.position, dir);')
 
 g = read('src/game.js')
