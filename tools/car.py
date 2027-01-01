@@ -174,3 +174,50 @@ if os.path.exists('src/trees.js'):
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {trees as forest} from './trees.js'; setTimeout(() => forest({T, S, C, comp, trunk, crown}), 100);\n")
 if os.path.exists('src/interior.js'):
     write('src/podezd.js', read('src/interior.js'))
+# убираем фризы: интерьер строится порциями
+p = 'src/podezd.js'
+edit(p, 'function plan(o) {', 'function* plan(o) {')
+edit(p, 'const x0 = -o.w / 2 + i * size, well = stairs(i), seed', 'yield;\n        const x0 = -o.w / 2 + i * size, well = stairs(i), seed')
+edit(p, 'const x0 = -o.w / 2 + i * size, cx = x0 + size / 2, well', 'yield;\n        const x0 = -o.w / 2 + i * size, cx = x0 + size / 2, well')
+edit(p, 'o.poly.forEach((a, j) => {', 'for (const [j, a] of o.poly.entries()) { yield;')
+edit(p, 'if (l < .3) return;', 'if (l < .3) continue;')
+edit(p, '    });\n    // перегородки, мебель', '    }\n    // перегородки, мебель')
+cut(p, r'function build\(o\) \{.*?(?=  function unload)', '''let job = null;
+  function build(o) { job = {o, steps: plan(o)}; }
+  function work() {
+    if (!job) return;
+    if (job.steps) {
+      const from = performance.now();
+      let step;
+      do step = job.steps.next(); while (!step.done && performance.now() - from < 4);
+      if (!step.done) return;
+      job.built = {group: new T.Group(), parts: step.value, map: new Map()};
+      job.todo = [...new Set(step.value.map(q => q.m))];
+      job.steps = null;
+      return;
+    }
+    if (job.todo.length) { rebuild(job.built, job.todo.pop()); return; }
+    const o = job.o, built = o.built = job.built;
+    built.group.position.set(o.x, 0, o.z);
+    built.group.rotation.y = Math.atan2(-o.uz, o.ux);
+    S.add(built.group);
+    built.group.updateMatrixWorld(true);
+    for (const hit of o.hits) damage(o, hit);
+    job = null;
+  }
+''')
+edit(p, 'queue = next.filter(o => !o.built);', 'queue = next.filter(o => !o.built && o !== job?.o);')
+edit(p, 'if (queue.length) build(queue.shift());', 'if (!job && queue.length) build(queue.shift());\n    work();')
+# реже обходим всю сцену
+edit('src/perf.js', 'setInterval(apply, 1000);', 'setInterval(apply, 5000);')
+edit('src/photo.js', '      upgrade();\n      if (version', '      if (tick % 600 === 1) upgrade();\n      if (version')
+edit('src/hd.js', 'if (ready && tick % 60 === 0) scan();', 'if (ready && tick % 600 === 0) scan();')
+edit('src/gfx.js', 'setInterval(improve, 3000);', 'setInterval(improve, 15000);')
+# сеть: урон по технике и меню
+edit('src/net.js', 'setInterval(() => packet(0xc0, []), 20000);', 'setInterval(() => packet(0xc0, []), 20000);\n  window.netSend = send; window.netId = id;')
+edit('src/net.js', "else if (d.t === 'c') say(String(d.m).slice(0, 60), false);",
+     "else if (d.t === 'c') say(String(d.m).slice(0, 60), false);\n    else window.netMsg?.(d);")
+edit('src/net.js', 'window.netPeer?.(p, d.e);', 'p.id = d.id; window.netPeer?.(p, d.e);')
+edit('src/vehicles.js', 'if (b.parentElement === row) continue;', "if (b.parentElement === row || b.closest('#mainmenu')) continue;")
+if os.path.exists('src/air.js'):
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport {air} from './air.js'; setTimeout(() => air({T, S, C, comp, me, car, drive: () => driving}), 200);\n")
