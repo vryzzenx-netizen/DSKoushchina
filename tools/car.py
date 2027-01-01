@@ -171,4 +171,4 @@ if os.path.exists('src/gfx.js'):
         edit('src/game.js', f'new T.Color({color})', f'(window.c{color} ||= new T.Color({color}))')
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {gfx} from './gfx.js'; gfx({T, S, comp});\n")
 if os.path.exists('src/trees.js'):
-    open('src/game.js', 'a', encoding='utf-8').write("\nimport {trees} from './trees.js'; setTimeout(() => trees({T, S, C, comp, trunk, crown}), 100);\n")
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport {trees as forest} from './trees.js'; setTimeout(() => forest({T, S, C, comp, trunk, crown}), 100);\n")
