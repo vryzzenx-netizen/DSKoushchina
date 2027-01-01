@@ -232,7 +232,7 @@ edit(p, 'if (scoped && C.fov !== 16) { C.fov = 16; C.updateProjectionMatrix(); }
      'const fov = scoped && window.sightFov?.(gun);\n    if (fov && C.fov !== fov) { C.fov = fov; C.updateProjectionMatrix(); }')
 edit(p, '!man?.visible && !scoped;', "!man?.visible && !(scoped && gun.sight?.startsWith('x'));")
 edit(p, "scope.style.display = scoped && onFoot ? 'block' : 'none';", "scope.style.display = 'none';\n    window.sightOverlay?.(scoped && onFoot ? gun : null, view);")
-edit(p, 'flash.position.set(0, .02, ', 'flash.position.set(0, .02, gun.muzzle ?? ')
+edit(p, 'flash.position.set(0, .02, ', 'flash.position.set(0, .02, gun.muzzle ? gun.muzzle : ')
 edit('src/net.js', 'const DAMAGE = {', 'const DAMAGE = {...window.gunDamage, ')
 edit('src/air.js', "{'Пистолет': 2,", "{...window.gunPower, 'Пистолет': 2,")
 edit('src/air.js', 'window.boardAir = board;', 'window.boardAir = board;\n  window.netTargets = targets;')
