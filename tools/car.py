@@ -252,3 +252,37 @@ if os.path.exists('src/skin.js'):
     open('src/game.js', 'a', encoding='utf-8').write("\nimport './skin.js';\n")
 # чёрный клин в прицеле
 edit('src/arsenal.js', 'g.arc(x, y, R, 0, 7, true)', 'g.arc(x, y, R, 0, Math.PI * 2, true)')
+# фикс фризов
+p = 'src/podezd.js'
+# строим интерьер мелкими шагами и облегчаем скругления
+edit(p, 'const y = f * fh, m = M.paper[(o.index + j + f) % 3]', 'yield; const y = f * fh, m = M.paper[(o.index + j + f) % 3]')
+edit(p, 'new RoundedBoxGeometry(w, h, d, 2,', 'new RoundedBoxGeometry(w, h, d, 1,')
+# попадание прячет только задетые детали, без пересборки
+edit(p, 'for (const q of list) { p.set(q.p, at * 3); n.set(q.n, at * 3); col.set(q.col, at * 3); uv.set(q.uv, at * 2); at += q.p.length / 3; }',
+     'for (const q of list) { q.at = at; q.len = q.p.length / 3; p.set(q.p, at * 3); n.set(q.n, at * 3); col.set(q.col, at * 3); uv.set(q.uv, at * 2); at += q.len; q.p = q.n = q.uv = q.col = null; }')
+edit(p, 'geo.computeBoundingSphere();\n    let mesh', 'geo.computeBoundingSphere();\n    for (const q of list) q.geo = geo;\n    let mesh')
+cut(p, r'function damage\(o, hit\) \{.*?(?=let job = null;)', '''function damage(o, hit) {
+    toLocal(o, hit);
+    const dirty = new Set();
+    for (const q of o.built.parts) {
+      if (!q.alive || (q.kind === 'floor' && q.y < .3)) continue;
+      if (Math.hypot(Math.max(0, Math.abs(local.x - q.x) - q.w / 2), Math.max(0, Math.abs(local.y - q.y) - q.h / 2),
+        Math.max(0, Math.abs(local.z - q.z) - q.d / 2)) >= hit.r * .8) continue;
+      q.alive = false;
+      q.geo.attributes.position.array.fill(0, q.at * 3, (q.at + q.len) * 3);
+      dirty.add(q.geo);
+    }
+    for (const g of dirty) g.attributes.position.needsUpdate = true;
+  }
+  ''')
+# фасадные детали: прячем только те, в которые попали
+edit('src/city.js', 'last.x = 1e9;', '''for (const o of [detail, dishes]) {
+      const a = o.instanceMatrix.array;
+      for (let i = 0; i < o.count; i++) {
+        const k = i * 16;
+        if (Math.hypot(a[k + 12] - at.x, a[k + 13] - at.y, a[k + 14] - at.z) < r + .4) a.fill(0, k, k + 11);
+      }
+      o.instanceMatrix.needsUpdate = true;
+    }''')
+# очереди разрушают стены чуть реже
+edit('src/guns.js', 'count % (gun.every || 1) === 0', 'count % (gun.auto ? 5 : 1) === 0')
