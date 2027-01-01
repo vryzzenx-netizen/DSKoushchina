@@ -221,3 +221,27 @@ edit('src/net.js', 'window.netPeer?.(p, d.e);', 'p.id = d.id; window.netPeer?.(p
 edit('src/vehicles.js', 'if (b.parentElement === row) continue;', "if (b.parentElement === row || b.closest('#mainmenu')) continue;")
 if os.path.exists('src/air.js'):
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {air} from './air.js'; setTimeout(() => air({T, S, C, comp, me, car, drive: () => driving}), 200);\n")
+# арсенал и прицелы
+p = 'src/guns.js'
+edit(p, 'for (const g of list) g.ammo = g.mag;', 'window.moreGuns?.(list, {T, model, side, tube, M});\n  for (const g of list) g.ammo = g.mag;')
+edit(p, 'choose(gun);', "Object.assign(menu.style, {gridTemplateColumns: 'repeat(4,1fr)', maxHeight: '80vh', overflow: 'auto', width: '80vw'});\n  choose(gun);")
+edit(p, "!['Кувалда', 'Пистолет', 'Динамит']", "!['Кувалда', 'Пистолет', 'Desert Eagle', 'Динамит']")
+edit(p, "aim.style.display = g.scope ? 'block' : 'none';", "aim.style.display = g.sight ? 'block' : 'none';")
+edit(p, "aim.style.display = onFoot && gun.scope ? 'block' : 'none';", "aim.style.display = onFoot && gun.sight ? 'block' : 'none';")
+edit(p, 'if (scoped && C.fov !== 16) { C.fov = 16; C.updateProjectionMatrix(); }',
+     'const fov = scoped && window.sightFov?.(gun);\n    if (fov && C.fov !== fov) { C.fov = fov; C.updateProjectionMatrix(); }')
+edit(p, '!man?.visible && !scoped;', "!man?.visible && !(scoped && gun.sight?.startsWith('x'));")
+edit(p, "scope.style.display = scoped && onFoot ? 'block' : 'none';", "scope.style.display = 'none';\n    window.sightOverlay?.(scoped && onFoot ? gun : null, view);")
+edit(p, 'flash.position.set(0, .02, ', 'flash.position.set(0, .02, gun.muzzle ?? ')
+edit('src/net.js', 'const DAMAGE = {', 'const DAMAGE = {...window.gunDamage, ')
+edit('src/air.js', "{'Пистолет': 2,", "{...window.gunPower, 'Пистолет': 2,")
+edit('src/air.js', 'window.boardAir = board;', 'window.boardAir = board;\n  window.netTargets = targets;')
+# танк: оптика и попадания по игрокам
+p = 'src/vehicles.js'
+edit(p, 'C.lookAt(look);', 'C.lookAt(look); window.tankView?.(current, C);')
+edit(p, '(e.clientX - lx) * .005', '(e.clientX - lx) * (window.tankZoom ? .0012 : .005)')
+edit(p, '(e.clientY - ly) * .004', '(e.clientY - ly) * (window.tankZoom ? .0008 : .004)')
+edit(p, 'const wall = wallAt(p), floor = p.y <= ground(p.x, p.z, p.y);',
+     'const wall = wallAt(p), floor = p.y <= ground(p.x, p.z, p.y);\n      if (window.netHit?.(p, o.v, rocket)) { o.mesh.visible = false; window.blast?.(p, rocket ? 4 : 1.5); return; }')
+if os.path.exists('src/arsenal.js'):
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport './arsenal.js';\n")
