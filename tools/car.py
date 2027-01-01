@@ -286,3 +286,6 @@ edit('src/city.js', 'last.x = 1e9;', '''for (const o of [detail, dishes]) {
     }''')
 # очереди разрушают стены чуть реже
 edit('src/guns.js', 'count % (gun.every || 1) === 0', 'count % (gun.auto ? 5 : 1) === 0')
+if os.path.exists('src/cine.js'):
+    edit('src/air.js', 'window.boardAir = board;', 'window.boardAir = board;\n  window.myCraft = () => craft;')
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport {cine} from './cine.js'; setTimeout(() => cine({T, S, C, comp}), 900);\n")
