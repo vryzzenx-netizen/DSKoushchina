@@ -245,3 +245,10 @@ edit(p, 'const wall = wallAt(p), floor = p.y <= ground(p.x, p.z, p.y);',
      'const wall = wallAt(p), floor = p.y <= ground(p.x, p.z, p.y);\n      if (window.netHit?.(p, o.v, rocket)) { o.mesh.visible = false; window.blast?.(p, rocket ? 4 : 1.5); return; }')
 if os.path.exists('src/arsenal.js'):
     open('src/game.js', 'a', encoding='utf-8').write("\nimport './arsenal.js';\n")
+# новая модель персонажа
+if os.path.exists('src/skin.js'):
+    cut('src/hero.js', r'const group = new T\.Group\(\);\s*const hips = bone.*?(?=// ---------- Анимация)',
+        'const {group, hips, chest, neck, head, arms, legs} = window.heroBody(T, {jacket, jeans, skin, face, hair, dark, shoe, sole});\n    ')
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport './skin.js';\n")
+# чёрный клин в прицеле
+edit('src/arsenal.js', 'g.arc(x, y, R, 0, 7, true)', 'g.arc(x, y, R, 0, Math.PI * 2, true)')
