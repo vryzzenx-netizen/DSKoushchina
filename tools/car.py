@@ -172,3 +172,5 @@ if os.path.exists('src/gfx.js'):
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {gfx} from './gfx.js'; gfx({T, S, comp});\n")
 if os.path.exists('src/trees.js'):
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {trees as forest} from './trees.js'; setTimeout(() => forest({T, S, C, comp, trunk, crown}), 100);\n")
+if os.path.exists('src/interior.js'):
+    write('src/podezd.js', read('src/interior.js'))
