@@ -399,3 +399,8 @@ cut('src/places.js', r'for \(let z = -hd \+ 2; z < hd - 1\.5;.*?(?=const cx = do
           item(M.metal, x, 1.9, z, 2.3, .06, .7);
         }
       ''')
+if os.path.exists('src/snowfx.js'):
+    # старые плоские полоски от колёс заменяются настоящими вмятинами
+    edit('src/photo.js', 'tracks.count = Math.min(2000, tracks.count + 1);', 'tracks.count = 0;')
+    edit('src/war.js', 'function sim(dt) {', 'function sim(dt) { window.warUnits = units;')
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport {snowfx} from './snowfx.js'; setTimeout(() => snowfx({T, S, C, comp, me, car, drive: () => driving}), 3000);\n")
