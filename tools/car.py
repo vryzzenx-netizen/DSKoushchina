@@ -341,3 +341,5 @@ if os.path.exists('src/zyuz.js'):
     edit(p, 'from.copy(C.position);', 'from.copy(C.position);\n    if (window.customShot?.(gun, from, dir)) return;')
     edit(p, "'Desert Eagle', 'Динамит']", "'Desert Eagle', 'Динамит', 'Зюзикен', 'Бутылка после зюзикен']")
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {zyuz} from './zyuz.js'; setTimeout(() => zyuz({T, S, C, comp, me}), 1200);\n")
+if os.path.exists('src/cull.js'):
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport {cull} from './cull.js'; cull({T, S, C, comp});\n")
