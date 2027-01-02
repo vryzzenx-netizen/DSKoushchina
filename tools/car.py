@@ -336,3 +336,8 @@ if os.path.exists('src/green.js') and os.path.exists('src/trees.js'):
     edit(t, '(version !== crown.instanceMatrix.version ||', '(version !== crown.instanceMatrix.version + (window.treeCut || 0) ||')
     edit(t, 'version = crown.instanceMatrix.version;', 'version = crown.instanceMatrix.version + (window.treeCut || 0);')
     open('src/game.js', 'a', encoding='utf-8').write("\nimport './green.js';\n")
+if os.path.exists('src/zyuz.js'):
+    p = 'src/guns.js'
+    edit(p, 'from.copy(C.position);', 'from.copy(C.position);\n    if (window.customShot?.(gun, from, dir)) return;')
+    edit(p, "'Desert Eagle', 'Динамит']", "'Desert Eagle', 'Динамит', 'Зюзикен', 'Бутылка после зюзикен']")
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport {zyuz} from './zyuz.js'; setTimeout(() => zyuz({T, S, C, comp, me}), 1200);\n")
