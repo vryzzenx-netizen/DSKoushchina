@@ -343,3 +343,6 @@ if os.path.exists('src/zyuz.js'):
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {zyuz} from './zyuz.js'; setTimeout(() => zyuz({T, S, C, comp, me}), 1200);\n")
 if os.path.exists('src/cull.js'):
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {cull} from './cull.js'; cull({T, S, C, comp});\n")
+if os.path.exists('src/drifts.js'):
+    edit('src/photo.js', 'drifts.count = n;', 'drifts.count = 0;')
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport {drifts} from './drifts.js'; setTimeout(() => drifts({T, S, C, comp}), 1500);\n")
