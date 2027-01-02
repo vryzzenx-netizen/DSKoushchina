@@ -348,3 +348,54 @@ if os.path.exists('src/drifts.js'):
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {drifts} from './drifts.js'; setTimeout(() => drifts({T, S, C, comp}), 1500);\n")
 if os.path.exists('src/swat.js'):
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {swat as swatCar} from './swat.js'; setTimeout(() => swatCar({T, S, C, comp, car, drive: () => driving}), 2000);\n")
+# иконка
+if os.path.exists('tools/icon.py'):
+    exec(open('tools/icon.py', encoding='utf-8').read())
+    edit('app/src/main/AndroidManifest.xml', '<application android:label=', '<application android:icon="@mipmap/ic_launcher" android:label=')
+
+# шрифт
+faces = ''
+for subset, rng in (('cyrillic', 'U+0400-045F,U+0490-0491'), ('latin', 'U+0000-00FF,U+2000-206F')):
+    for weight in (500, 700):
+        try:
+            data = get(f'https://cdn.jsdelivr.net/npm/@fontsource/oswald@5.0.8/files/oswald-{subset}-{weight}-normal.woff2')
+            faces += f"@font-face{{font-family:Oswald;font-weight:{weight};unicode-range:{rng};src:url(data:font/woff2;base64,{base64.b64encode(data).decode()})}}\n"
+        except Exception as e:
+            print('FAIL font', e)
+write('app/src/main/assets/font.css', faces)
+h = 'app/src/main/assets/index.html'
+edit(h, 'https://fonts.googleapis.com/css2?family=Montserrat:wght@600;900&display=swap', 'font.css')
+edit(h, 'font-family:Montserrat,sans-serif!important', "font-family:Oswald,'Roboto Condensed',sans-serif!important")
+
+# заставка и меню
+if os.path.exists('app/src/main/assets/intro.js'):
+    edit(h, '<div id="ui">', '<script src="intro.js"></script>\n<div id="ui">')
+    cut(h, r'// Заставка.*?(?=</script>)', "// Заставка\nif (store(window.sessionStorage, 'run')) start(); else window.playIntro().then(() => show('menu'));\n")
+
+# жёлтый конус фар и второе солнце
+edit('src/game.js', 'car.add(head, head.target, beam);', 'car.add(head, head.target);')
+edit('src/game.js', 'orb.material.color.copy(sun.color).multiplyScalar(5);', 'orb.material.color.copy(sun.color).multiplyScalar(5); orb.visible = !window.cineOn;')
+edit('src/cine.js', 'if (!q) return;', 'if (!q) return; window.cineOn = true;')
+cut('src/cine.js', r'// блики объектива.*?(?=// цветокоррекция)', '')
+
+# овал вокруг прицела
+cut('src/arsenal.js', r"const lens = g\.createRadialGradient.*?(?=if \(type === 'x4'\))", '')
+edit('src/arsenal.js', '[M.black, new T.TorusGeometry(.03, .0045, 8, 28).translate(0, y, 0)], ', '')
+
+# лишняя площадка посреди пролёта
+p = 'src/podezd.js'
+edit(p, 'if (!hole || !f) slab(m,', 'const rear = well && zs[k + 1] <= -2.7;\n            if ((!hole && !rear) || !f) slab(m,')
+edit(p, 'if (!hole || f === floors - 1) slab(M.ceil,', 'if ((!hole && !rear) || f === floors - 1) slab(M.ceil,')
+
+# лаги у магазинов
+edit(p, 'floors = Math.min(o.w * o.d > 900 ? 3 : 9,', "floors = o.type === 'shop' ? 1 : Math.min(o.w * o.d > 900 ? 3 : 9,")
+edit(p, 'for (let b = 0; b < stepsZ; b++) {', 'for (let b = 0; b < stepsZ; b++) { if (!b) yield;')
+edit(p, '(o.type && far(o) < 45)', '(o.type && far(o) < 30)')
+cut('src/places.js', r'for \(let z = -hd \+ 2; z < hd - 1\.5;.*?(?=const cx = door\[0\] \+ 2\.4)', '''let shelves = 0;
+      for (let z = -hd + 2; z < hd - 1.5; z += 3) for (let x = -o.w / 2 + 2; x < o.w / 2 - 1.5; x += 2.4)
+        if (shelves < 24 && clear(x, z, 4)) {
+          shelves++;
+          item(M.books, x, .95, z, 2.2, 1.8, .6, '');
+          item(M.metal, x, 1.9, z, 2.3, .06, .7);
+        }
+      ''')
