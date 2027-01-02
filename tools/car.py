@@ -289,3 +289,50 @@ edit('src/guns.js', 'count % (gun.every || 1) === 0', 'count % (gun.auto ? 5 : 1
 if os.path.exists('src/cine.js'):
     edit('src/air.js', 'window.boardAir = board;', 'window.boardAir = board;\n  window.myCraft = () => craft;')
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {cine} from './cine.js'; setTimeout(() => cine({T, S, C, comp}), 900);\n")
+# выбор режима графики из 4 вариантов
+cut('src/cine.js', r"b\.textContent = 'Качество: ' \+ LEVELS\[q\];", "b.textContent = 'Режим графики';")
+cut('src/cine.js', r"b\.onclick = \(\) => \{.*?location\.reload\(\);\s*\};", '''b.onclick = () => {
+      document.getElementById('mainmenu')?.classList.remove('open');
+      const box = document.body.appendChild(document.createElement('div'));
+      box.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:40;display:flex;flex-direction:column;gap:8px;width:240px;background:#0b0f18f2;padding:14px;border-radius:16px';
+      const add = (text, fn, on) => {
+        const e = box.appendChild(document.createElement('button'));
+        e.textContent = text;
+        if (on) e.style.background = '#2a7';
+        e.onclick = fn;
+      };
+      LEVELS.forEach((name, n) => add(name, () => {
+        try { localStorage.setItem('cine', name); localStorage.setItem('gfx', JSON.stringify(PRESETS[n])); } catch (e) {}
+        location.reload();
+      }, n === q));
+      add('Закрыть', () => box.remove());
+    };''')
+
+# двери свободны, лестницы во всю ширину
+p = 'src/podezd.js'
+edit(p, 'const doorZ = Math.min(3.6, hd - .9);',
+     'const doorZ = Math.min(3.6, hd - .9);\n    const doorAt = k => stairs(k) || stairs(k - 1) ? doorZ : Math.min(2.1, hd - .9);')
+edit(p, 'a + .08, b - .08, doorZ);', 'a + .08, b - .08, doorAt(i));')
+edit(p, 'y + 1.1, doorZ + s,', 'y + 1.1, doorAt(i) + s,')
+edit(p, 'y + 2.2, doorZ,', 'y + 2.2, doorAt(i),')
+edit(p, 'y + 1.12, doorZ + .62,', 'y + 1.12, doorAt(i) + .62,')
+edit(p, 'item(M.metal, -size / 2 + .16, 1.5, 3.4, .14, .8, .6);', 'item(M.metal, -size / 2 + .55, 1.5, hd - .22, .6, .8, .14);')
+edit(p, 'item(M.paint, size / 2 - .18, .9 + b * .25, 3.1 + a * .32, .14, .22, .29);', 'item(M.paint, .68 + a * .3, .9 + b * .25, hd - .22, .28, .22, .14);')
+edit(p, 'item(M.books, .9, 1.75, .09, .55, .42, .03);', '')
+edit(p, 'if (fits(R - .45, hd - 1.5, .6, 1.6)) {', 'if ((i === count - 1 || Math.abs(doorAt(i + 1) - (hd - 1.5)) > 1.5) && fits(R - .45, hd - 1.5, .6, 1.6)) {')
+edit(p, 'if (fits(L + .3, hd - 1.5, .4, 1.2)) {', 'if ((i === 0 || Math.abs(doorAt(i) - (hd - 1.5)) > 1.3) && fits(L + .3, hd - 1.5, .4, 1.2)) {')
+edit(p, 'box(M.stair, cx - .75, low - .09, z, 1.4,', 'box(M.stair, cx - size / 4, low - .09, z, size / 2 + .02,')
+edit(p, 'box(M.stair, cx + .75, low + fh / 2 - .09, -z, 1.4,', 'box(M.stair, cx + size / 4, low + fh / 2 - .09, -z, size / 2 + .02,')
+edit(p, "box(M.metal, cx - .06, low + .48, z, .03, .96, .03, 'deco', 'cyl');", '')
+edit(p, 'box(M.wood, cx - .06, low + .98, z, .08, .06, .57);', '')
+edit(p, '(-2.75 - hd) / 2, size - .1, .18,', '(-2.75 - hd) / 2, size, .18,')
+
+# деревья в зелёных зонах
+if os.path.exists('src/green.js') and os.path.exists('src/trees.js'):
+    t = 'src/trees.js'
+    edit(t, 'const total = crown.instanceMatrix.count + 7, NEAR = 350;', 'const total = 14000, NEAR = 450;')
+    edit(t, 'const a = crown.instanceMatrix.array;', 'const a = window.greenMatrices(crown, C, farRange);')
+    edit(t, 'for (let i = 0; i < crown.count; i++) {', 'for (let i = 0; i < a.length / 16; i++) {')
+    edit(t, '(version !== crown.instanceMatrix.version ||', '(version !== crown.instanceMatrix.version + (window.treeCut || 0) ||')
+    edit(t, 'version = crown.instanceMatrix.version;', 'version = crown.instanceMatrix.version + (window.treeCut || 0);')
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport './green.js';\n")
