@@ -346,3 +346,5 @@ if os.path.exists('src/cull.js'):
 if os.path.exists('src/drifts.js'):
     edit('src/photo.js', 'drifts.count = n;', 'drifts.count = 0;')
     open('src/game.js', 'a', encoding='utf-8').write("\nimport {drifts} from './drifts.js'; setTimeout(() => drifts({T, S, C, comp}), 1500);\n")
+if os.path.exists('src/swat.js'):
+    open('src/game.js', 'a', encoding='utf-8').write("\nimport {swat as swatCar} from './swat.js'; setTimeout(() => swatCar({T, S, C, comp, car, drive: () => driving}), 2000);\n")
